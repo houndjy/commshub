@@ -1,0 +1,28 @@
+# Python / Virtualenv
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Frontend dependencies & build output
+frontend/node_modules/
+frontend/dist/
+*.tsbuildinfo
+
+# macOS native app bundle & generated icon artifacts
+Intercom AI Hub.app/
+macos_app/AppIcon.icns
+macos_app/icon_1024.png
+macos_app/AppIcon.iconset/
+
+# Runtime data, secrets, session logs & SQLite DB
+data/
+*.db
+*.db-wal
+*.db-shm
+*.log
+.env
+.env.*
+
+# macOS OS clutter
+.DS_Store
