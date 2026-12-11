@@ -142,6 +142,18 @@ class ConnectionManager:
         for cid in dead:
             self._clients.pop(cid, None)
 
+    async def broadcast_status(self, op_status: dict[str, Any], viewer_status: dict[str, Any]) -> None:
+        """Send network/tunnel URLs only to operators; send masked status to viewers."""
+        dead: list[str] = []
+        for cid, info in list(self._clients.items()):
+            try:
+                payload = op_status if info.get("is_local") or info.get("is_operator") else viewer_status
+                await info["ws"].send_json({"type": "status", "data": payload})
+            except Exception:
+                dead.append(cid)
+        for cid in dead:
+            self._clients.pop(cid, None)
+
     def mark_operator(self, cid: str, is_op: bool) -> None:
         if cid in self._clients:
             self._clients[cid]["is_operator"] = is_op
@@ -236,8 +248,14 @@ class IntercomHubRuntime:
             self.mdns.start(cfg.control.mdns_name, cfg.control.server_port)
         asyncio.create_task(self._auto_preload_cached_models())
 
+    async def broadcast_status(self) -> None:
+        await self.ws_mgr.broadcast_status(
+            self.system_status(include_network_urls=True),
+            self.system_status(include_network_urls=False),
+        )
+
     async def _broadcast_status(self) -> None:
-        await self.ws_mgr.broadcast({"type": "status", "data": self.system_status()})
+        await self.broadcast_status()
 
     async def _auto_preload_cached_models(self) -> None:
         """Auto-loads locally cached STT & Translator models at startup without blocking."""
@@ -246,7 +264,7 @@ class IntercomHubRuntime:
             try:
                 ai = self.cfg_mgr.config.ai
                 await self.translator.preload_async(ai.local_llm_model)
-                await self.ws_mgr.broadcast({"type": "status", "data": self.system_status()})
+                await self.broadcast_status()
             except Exception as exc:
                 logger.debug("Non-MLX startup probe skipped: %s", exc)
             return
@@ -258,14 +276,14 @@ class IntercomHubRuntime:
             if isinstance(stt_cached, str):
                 logger.info("Cached STT model detected (%s); warming up in background...", ai.local_stt_model)
                 await self.stt.preload_async(ai.local_stt_model)
-                await self.ws_mgr.broadcast({"type": "status", "data": self.system_status()})
+                await self.broadcast_status()
                 if self.stt.local.status == "error" and "Metal" in (self.stt.local.last_error or ""):
                     return
             llm_cached = try_to_load_from_cache(ai.local_llm_model, "config.json")
             if isinstance(llm_cached, str):
                 logger.info("Cached translator model detected (%s); warming up in background...", ai.local_llm_model)
                 await self.translator.preload_async(ai.local_llm_model)
-                await self.ws_mgr.broadcast({"type": "status", "data": self.system_status()})
+                await self.broadcast_status()
         except Exception as exc:
             logger.debug("Auto-preload check skipped: %s", exc)
 
@@ -898,7 +916,7 @@ async def api_save_config(new_cfg: AppConfig):
     if new_cfg.control.osc_inbound_port != old_port or new_cfg.control.osc_inbound_enabled != old_enabled:
         await runtime.osc.start_server(new_cfg.control.osc_inbound_port, new_cfg.control.osc_inbound_enabled)
     await runtime.ws_mgr.broadcast_config(new_cfg.model_dump(), runtime.sanitize_config(new_cfg))
-    await runtime.ws_mgr.broadcast({"type": "status", "data": runtime.system_status()})
+    await runtime.broadcast_status()
     return new_cfg.model_dump()
 
 
@@ -959,28 +977,28 @@ async def api_audio_devices():
 async def api_audio_start():
     runtime.simulator.stop()
     st = runtime.audio.start()
-    await runtime.ws_mgr.broadcast({"type": "status", "data": runtime.system_status()})
+    await runtime.broadcast_status()
     return st
 
 
 @app.post("/api/audio/stop", dependencies=[Depends(require_operator)])
 async def api_audio_stop():
     runtime.audio.stop()
-    await runtime.ws_mgr.broadcast({"type": "status", "data": runtime.system_status()})
+    await runtime.broadcast_status()
     return runtime.audio.status()
 
 
 @app.post("/api/audio/operator-mic/start", dependencies=[Depends(require_operator)])
 async def api_op_mic_start():
     st = runtime.audio.start_operator_mic()
-    await runtime.ws_mgr.broadcast({"type": "status", "data": runtime.system_status()})
+    await runtime.broadcast_status()
     return st
 
 
 @app.post("/api/audio/operator-mic/stop", dependencies=[Depends(require_operator)])
 async def api_op_mic_stop():
     runtime.audio.stop_operator_mic()
-    await runtime.ws_mgr.broadcast({"type": "status", "data": runtime.system_status()})
+    await runtime.broadcast_status()
     return runtime.audio.status()
 
 
@@ -988,28 +1006,28 @@ async def api_op_mic_stop():
 async def api_sim_start():
     runtime.audio.stop_all()
     runtime.simulator.start()
-    await runtime.ws_mgr.broadcast({"type": "status", "data": runtime.system_status()})
+    await runtime.broadcast_status()
     return {"simulator_running": True}
 
 
 @app.post("/api/simulator/stop", dependencies=[Depends(require_operator)])
 async def api_sim_stop():
     runtime.simulator.stop()
-    await runtime.ws_mgr.broadcast({"type": "status", "data": runtime.system_status()})
+    await runtime.broadcast_status()
     return {"simulator_running": False}
 
 
 @app.post("/api/tunnel/start", dependencies=[Depends(require_operator)])
 async def api_tunnel_start():
     st = runtime.tunnel.start(runtime.cfg_mgr.config.control.server_port)
-    await runtime.ws_mgr.broadcast({"type": "status", "data": runtime.system_status()})
+    await runtime.broadcast_status()
     return st
 
 
 @app.post("/api/tunnel/stop", dependencies=[Depends(require_operator)])
 async def api_tunnel_stop():
     st = runtime.tunnel.stop()
-    await runtime.ws_mgr.broadcast({"type": "status", "data": runtime.system_status()})
+    await runtime.broadcast_status()
     return st
 
 
@@ -1021,10 +1039,10 @@ async def api_ai_preload(req: PreloadRequest):
     async def _worker():
         if req.load_stt:
             await runtime.stt.preload_async(cfg.local_stt_model)
-            await runtime.ws_mgr.broadcast({"type": "status", "data": runtime.system_status()})
+            await runtime.broadcast_status()
         if req.load_translator:
             await runtime.translator.preload_async(cfg.local_llm_model)
-            await runtime.ws_mgr.broadcast({"type": "status", "data": runtime.system_status()})
+            await runtime.broadcast_status()
 
     asyncio.create_task(_worker())
     return {"started": True, "stt_model": cfg.local_stt_model, "llm_model": cfg.local_llm_model}
@@ -1064,6 +1082,7 @@ async def api_clear_events():
     runtime.ring_buffer.clear()
     runtime.cue_engine.clear_cue()
     runtime.active_calls.clear()
+    runtime.action_log.clear()
     await runtime.ws_mgr.broadcast({"type": "session_cleared", "data": {}})
     await runtime.ws_mgr.broadcast({"type": "cue_update", "data": runtime.cue_engine.cue_status()})
     return {"cleared": True}
@@ -1077,7 +1096,7 @@ async def api_export(fmt: str):
     return Response(
         content=body.encode("utf-8"),
         media_type=mime,
-        headers={"Content-Disposition": f'attachment; filename="intercom-session.{fmt}"'},
+        headers={"Content-Disposition": f'attachment; filename="commshub-session.{fmt}"'},
     )
 
 
@@ -1150,7 +1169,7 @@ async def api_dm_isol_start(req: DMIsolRequest):
         "target_lang": req.target_lang,
         "auto_started_mic": auto_started,
     }
-    await runtime.ws_mgr.broadcast({"type": "status", "data": runtime.system_status()})
+    await runtime.broadcast_status()
     return {"ok": True, "dm_isol": runtime.dm_isol}
 
 
@@ -1163,7 +1182,7 @@ async def api_dm_isol_stop():
     runtime.dm_isol = None
     if prev and prev.get("auto_started_mic"):
         runtime.audio.stop_operator_mic()
-    await runtime.ws_mgr.broadcast({"type": "status", "data": runtime.system_status()})
+    await runtime.broadcast_status()
     return {"ok": True, "dm_isol": None}
 
 

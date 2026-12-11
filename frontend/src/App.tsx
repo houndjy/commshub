@@ -243,6 +243,23 @@ export const App: React.FC = () => {
             setStatus(msg.data);
             if (msg.data?.viewers) setViewers(msg.data.viewers);
             if (msg.data?.cue) setCue(msg.data.cue);
+            const audioSt = msg.data?.audio;
+            if (audioSt && (!audioSt.running || !audioSt.operator_mic_running)) {
+              setMeters((prev) => {
+                const next = { ...prev };
+                const silent = { db: -96, rms: 0, speaking: false, suppressed: false };
+                if (!audioSt.operator_mic_running && next['ch_op_mic']) {
+                  next['ch_op_mic'] = silent;
+                }
+                if (!audioSt.running) {
+                  for (const k of Object.keys(next)) {
+                    if (k !== 'ch_op_mic') next[k] = silent;
+                  }
+                }
+                return next;
+              });
+              if (!audioSt.running) setOverlapActive(false);
+            }
           } else if (msg.type === 'config_updated') {
             setConfig(msg.data);
           } else if (msg.type === 'viewers') {
@@ -269,6 +286,7 @@ export const App: React.FC = () => {
             }
           } else if (msg.type === 'session_cleared') {
             setEvents([]);
+            setActionLog([]);
             setActiveCall(null);
           }
         } catch {
@@ -485,9 +503,7 @@ export const App: React.FC = () => {
   };
 
   const copyTextSafe = (text: string) => {
-    if (navigator.clipboard && window.isSecureContext) {
-      navigator.clipboard.writeText(text).catch(() => {});
-    } else {
+    const fallbackCopy = () => {
       const ta = document.createElement('textarea');
       ta.value = text;
       ta.style.position = 'fixed';
@@ -500,6 +516,11 @@ export const App: React.FC = () => {
         // ignore
       }
       document.body.removeChild(ta);
+    };
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).catch(fallbackCopy);
+    } else {
+      fallbackCopy();
     }
   };
 
@@ -658,6 +679,19 @@ export const App: React.FC = () => {
     );
   };
 
+  const clearSessionEvents = async () => {
+    if (!window.confirm('현재 세션의 모든 자막·채팅·CALL 로그를 초기화할까요?')) return;
+    try {
+      const res = await fetch('/api/events', { method: 'DELETE', headers: authHeaders() });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        setToastError(d.detail || '타임라인 초기화 실패');
+      }
+    } catch {
+      setToastError('서버 연결 오류');
+    }
+  };
+
   return (
     <div className="app-shell">
       {/* Top Broadcast Control Bar */}
@@ -767,7 +801,7 @@ export const App: React.FC = () => {
 
           <a
             className="btn"
-            href={`/overlay?lang=${viewerLang}&mode=${displayMode}`}
+            href={`/overlay?lang=${viewerLang}&mode=${displayMode}${viewerToken ? `&pin_token=${encodeURIComponent(viewerToken)}` : ''}`}
             target="_blank"
             rel="noreferrer"
             style={{ textDecoration: 'none' }}
@@ -843,6 +877,16 @@ export const App: React.FC = () => {
                 <option key={g.id} value={g.id}>{g.name}</option>
               ))}
             </select>
+          )}
+          {isOperatorMode && (tab === 'timeline' || tab === 'columns' || tab === 'groups') && (
+            <button
+              className="btn sm"
+              style={{ marginLeft: 6 }}
+              onClick={clearSessionEvents}
+              title="현재 세션의 모든 자막·채팅·CALL 타임라인 초기화"
+            >
+              <Trash2 size={12} /> 클리어
+            </button>
           )}
         </div>
 
@@ -1077,11 +1121,7 @@ export const App: React.FC = () => {
                     <button
                       className="btn sm"
                       title="세션 로그 초기화"
-                      onClick={() => {
-                        if (window.confirm('현재 세션의 모든 자막·채팅·CALL 로그를 초기화할까요?')) {
-                          fetch('/api/events', { method: 'DELETE', headers: authHeaders() });
-                        }
-                      }}
+                      onClick={clearSessionEvents}
                     >
                       <Trash2 size={10} />
                     </button>

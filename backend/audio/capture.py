@@ -234,6 +234,19 @@ class AudioCaptureManager:
             logger.error("Failed to start audio capture: %s", exc)
         return self.status()
 
+    def _push_reset_meters(self, channel_ids: list[str]) -> None:
+        zero = {"db": -96.0, "rms": 0.0, "speaking": False, "suppressed": False}
+        with self._lock:
+            for cid in channel_ids:
+                self._latest_meters[cid] = dict(zero)
+            merged = dict(self._latest_meters)
+        if self._loop is not None:
+            payload = {"meters": merged, "overlap": False, "timestamp_ms": int(time.time() * 1000)}
+            try:
+                asyncio.run_coroutine_threadsafe(self.on_meters(payload), self._loop)
+            except Exception:
+                pass
+
     def stop(self) -> None:
         self._running = False
         if self._stream is not None:
@@ -243,6 +256,13 @@ class AudioCaptureManager:
             except Exception:
                 pass
             self._stream = None
+        cfg = self.get_config()
+        reset_ids = [c.id for c in cfg.channels if c.id != OPERATOR_MIC_CHANNEL_ID]
+        with self._lock:
+            for cid in list(self._latest_meters.keys()):
+                if cid != OPERATOR_MIC_CHANNEL_ID and cid not in reset_ids:
+                    reset_ids.append(cid)
+        self._push_reset_meters(reset_ids)
 
     def start_operator_mic(self) -> dict[str, Any]:
         """Start dedicated Operator Mic stream routed exclusively to ch_op_mic (separate from 8x8)."""
@@ -331,13 +351,7 @@ class AudioCaptureManager:
             except Exception:
                 pass
             self._op_stream = None
-        with self._lock:
-            self._latest_meters[OPERATOR_MIC_CHANNEL_ID] = {
-                "db": -96.0,
-                "rms": 0.0,
-                "speaking": False,
-                "suppressed": False,
-            }
+        self._push_reset_meters([OPERATOR_MIC_CHANNEL_ID])
 
     def stop_all(self) -> None:
         self.stop()

@@ -2,7 +2,7 @@ import Cocoa
 import WebKit
 import Foundation
 
-class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate, WKNavigationDelegate {
     var mainWindow: NSWindow!
     var webView: WKWebView!
     var overlayPanel: NSPanel?
@@ -158,6 +158,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         webView = WKWebView(frame: mainWindow.contentView!.bounds, configuration: wkConfig)
         webView.autoresizingMask = [.width, .height]
         webView.setValue(false, forKey: "drawsBackground")
+        webView.uiDelegate = self
+        webView.navigationDelegate = self
 
         let splashHTML = """
         <!doctype html>
@@ -171,6 +173,74 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         mainWindow.contentView?.addSubview(webView)
         mainWindow.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    // MARK: - WKUIDelegate (Native confirm / alert + target="_blank" handling)
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
+        let alert = NSAlert()
+        alert.messageText = "CommsHub"
+        alert.informativeText = message
+        alert.addButton(withTitle: "확인")
+        alert.runModal()
+        completionHandler()
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+        let alert = NSAlert()
+        alert.messageText = "CommsHub"
+        alert.informativeText = message
+        alert.addButton(withTitle: "확인")
+        alert.addButton(withTitle: "취소")
+        let response = alert.runModal()
+        completionHandler(response == .alertFirstButtonReturn)
+    }
+
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let url = navigationAction.request.url {
+            if url.path.contains("/overlay") {
+                toggleOverlayPanel()
+            } else {
+                NSWorkspace.shared.open(url)
+            }
+        }
+        return nil
+    }
+
+    // MARK: - WKNavigationDelegate (Save /api/export/* files natively without leaving dashboard)
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        if let url = navigationAction.request.url, url.path.hasPrefix("/api/export/") {
+            decisionHandler(.cancel)
+            saveExportedFile(from: url)
+            return
+        }
+        decisionHandler(.allow)
+    }
+
+    func saveExportedFile(from url: URL) {
+        let ext = url.lastPathComponent.lowercased()
+        let fmt = DateFormatter()
+        fmt.dateFormat = "yyyyMMdd_HHmmss"
+        let defaultName = "commshub_\(fmt.string(from: Date())).\(ext)"
+
+        URLSession.shared.dataTask(with: url) { data, _, error in
+            DispatchQueue.main.async {
+                guard let data = data, error == nil else {
+                    let alert = NSAlert()
+                    alert.messageText = "내보내기 실패"
+                    alert.informativeText = error?.localizedDescription ?? "파일을 다운로드할 수 없습니다."
+                    alert.runModal()
+                    return
+                }
+                let panel = NSSavePanel()
+                panel.nameFieldStringValue = defaultName
+                panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+                panel.beginSheetModal(for: self.mainWindow) { result in
+                    if result == .OK, let dest = panel.url {
+                        try? data.write(to: dest)
+                    }
+                }
+            }
+        }.resume()
     }
 
     // MARK: - Always-on-Top Transparent Floating Overlay (SHOWCOMM style!)
