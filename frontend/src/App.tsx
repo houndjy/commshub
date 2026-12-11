@@ -558,8 +558,8 @@ export const App: React.FC = () => {
           <div className="evt-badges">
             <span style={{ color: evt.channel_color, fontWeight: 800, fontSize: 12 }}>{evt.channel_name}</span>
             {evt.channel_id === 'ch_op_mic' && <span className="pill kw">OP MIC</span>}
-            {evt.direction === 'rx_clearcom' && <span className="pill rx">CC RX</span>}
-            {evt.direction === 'tx_laon' && <span className="pill tx">LAON TX</span>}
+            {evt.direction === 'rx_clearcom' && <span className="pill rx">REMOTE RX</span>}
+            {evt.direction === 'tx_laon' && <span className="pill tx">HOUSE TX</span>}
             {evt.sender && <span className="pill">{evt.sender}</span>}
             {evt.overlap_detected && <span className="pill overlap">OVERLAP</span>}
             {isDraft && <span className="pill overlap">LIVE...</span>}
@@ -665,8 +665,8 @@ export const App: React.FC = () => {
         <div className="topbar-group">
           <div className="brand">
             <Radio size={18} color="#38bdf8" />
-            <span>INTERCOM AI HUB</span>
-            <span className="brand-badge">CC ↔ LAON {matrixHalf}×{matrixHalf}</span>
+            <span>COMMSHUB</span>
+            <span className="brand-badge">LIVE COMMS {matrixHalf}×{matrixHalf}</span>
           </div>
 
           <div className="timecode">{clock}</div>
@@ -935,13 +935,13 @@ export const App: React.FC = () => {
               )}
 
               <div className="rack-section-title" style={{ marginTop: 10 }}>
-                <span>CLEAR-COM RX ({visibleRxChannels.length}/{rxChannels.length})</span>
+                <span>REMOTE / EXTERNAL RX ({visibleRxChannels.length}/{rxChannels.length})</span>
                 {overlapActive && <span style={{ color: '#fcd34d' }}>OVERLAP</span>}
               </div>
               {visibleRxChannels.map(renderChannelItem)}
 
               <div className="rack-section-title" style={{ marginTop: 12 }}>
-                <span>LAON TX ({visibleTxChannels.length}/{txChannels.length})</span>
+                <span>HOUSE / LOCAL TX ({visibleTxChannels.length}/{txChannels.length})</span>
               </div>
               {visibleTxChannels.map(renderChannelItem)}
             </div>
@@ -970,11 +970,11 @@ export const App: React.FC = () => {
                   <div style={{ margin: 'auto', textAlign: 'center', color: 'var(--text-2)', maxWidth: 460 }}>
                     <Radio size={40} color="#38bdf8" style={{ opacity: 0.5, marginBottom: 12 }} />
                     <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-0)', marginBottom: 6 }}>
-                      Clear-Com ↔ LAON 인터콤 수신 대기 중
+                      CommsHub 인터콤 수신 대기 중
                     </div>
                     <div style={{ fontSize: 12, lineHeight: 1.6 }}>
                       상단의 <strong>[OP 마이크]</strong>로 바로 음성 번역기를 시작하거나,
-                      <strong> [시뮬레이션]</strong> · <strong>[인터콤 {matrixHalf}×{matrixHalf}]</strong>로 Clear-Com ↔ LAON 수신을 시작하세요.
+                      <strong> [시뮬레이션]</strong> · <strong>[인터콤 {matrixHalf}×{matrixHalf}]</strong>로 다채널 인터콤 수신을 시작하세요.
                     </div>
                   </div>
                 ) : (
@@ -1126,9 +1126,9 @@ export const App: React.FC = () => {
                       {renderChannelItem(opMicChannel)}
                     </>
                   )}
-                  <div className="rack-section-title" style={{ marginTop: 8 }}><span>CLEAR-COM RX ({visibleRxChannels.length}/{rxChannels.length})</span></div>
+                  <div className="rack-section-title" style={{ marginTop: 8 }}><span>REMOTE RX ({visibleRxChannels.length}/{rxChannels.length})</span></div>
                   {visibleRxChannels.map(renderChannelItem)}
-                  <div className="rack-section-title" style={{ marginTop: 8 }}><span>LAON TX ({visibleTxChannels.length}/{txChannels.length})</span></div>
+                  <div className="rack-section-title" style={{ marginTop: 8 }}><span>HOUSE TX ({visibleTxChannels.length}/{txChannels.length})</span></div>
                   {visibleTxChannels.map(renderChannelItem)}
                 </div>
                 <div style={{ borderTop: '1px solid var(--border)', padding: '8px 10px', maxHeight: 150, overflowY: 'auto' }}>
@@ -1296,7 +1296,7 @@ export const App: React.FC = () => {
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <Lock size={18} color="#38bdf8" />
-              <h3 style={{ margin: 0 }}>INTERCOM AI HUB — 입장 PIN</h3>
+              <h3 style={{ margin: 0 }}>COMMSHUB — 입장 PIN</h3>
             </div>
             <div style={{ fontSize: 12, color: 'var(--text-2)', lineHeight: 1.5 }}>
               허가된 크루만 입장할 수 있습니다. 오퍼레이터에게 전달받은 <strong>입장 PIN</strong>을 입력한 뒤 역할을 선택해 주세요.

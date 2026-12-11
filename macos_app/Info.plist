@@ -5,17 +5,17 @@
     <key>CFBundleDevelopmentRegion</key>
     <string>ko</string>
     <key>CFBundleDisplayName</key>
-    <string>Intercom AI Hub</string>
+    <string>CommsHub</string>
     <key>CFBundleExecutable</key>
-    <string>IntercomAIHub</string>
+    <string>CommsHub</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
-    <string>com.local.intercom-ai-hub</string>
+    <string>com.local.commshub</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>Intercom AI Hub</string>
+    <string>CommsHub</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>

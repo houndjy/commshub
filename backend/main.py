@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import platform
 import secrets
+import sys
 import time
 from collections import OrderedDict
 from contextlib import asynccontextmanager
@@ -35,8 +37,13 @@ from tunnel import CloudflareTunnelManager
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger("intercom.hub")
 
-ROOT_DIR = Path(__file__).resolve().parent.parent
-FRONTEND_DIST = ROOT_DIR / "frontend" / "dist"
+if getattr(sys, "frozen", False):
+    _BUNDLE_ROOT = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
+    ROOT_DIR = Path(sys.executable).resolve().parent
+    FRONTEND_DIST = _BUNDLE_ROOT / "frontend" / "dist"
+else:
+    ROOT_DIR = Path(__file__).resolve().parent.parent
+    FRONTEND_DIST = ROOT_DIR / "frontend" / "dist"
 
 
 def current_timecode() -> str:
@@ -60,7 +67,8 @@ class ConnectionManager:
         proxied = bool(cf_ip or xff or ws.headers.get("cf-ray"))
         client_host = (cf_ip or (xff.split(",")[0].strip() if xff else "") or raw_host)
         is_local = (not proxied) and raw_host in ("127.0.0.1", "::1", "localhost")
-        default_name = "Mac-Operator" if is_local else f"Crew-{client_host.split('.')[-1]}"
+        default_local_name = "Win-Operator" if sys.platform == "win32" else "Mac-Operator"
+        default_name = default_local_name if is_local else f"Crew-{client_host.split('.')[-1]}"
         self._clients[cid] = {
             "id": cid,
             "ws": ws,
@@ -232,7 +240,16 @@ class IntercomHubRuntime:
         await self.ws_mgr.broadcast({"type": "status", "data": self.system_status()})
 
     async def _auto_preload_cached_models(self) -> None:
-        """Auto-loads locally cached M4 MLX STT & Translator models at startup without blocking."""
+        """Auto-loads locally cached STT & Translator models at startup without blocking."""
+        if not (sys.platform == "darwin" and platform.machine() == "arm64"):
+            # On Windows/Linux, check Ollama availability quietly without forcing large model downloads
+            try:
+                ai = self.cfg_mgr.config.ai
+                await self.translator.preload_async(ai.local_llm_model)
+                await self.ws_mgr.broadcast({"type": "status", "data": self.system_status()})
+            except Exception as exc:
+                logger.debug("Non-MLX startup probe skipped: %s", exc)
+            return
         try:
             from huggingface_hub import try_to_load_from_cache
 
@@ -709,7 +726,7 @@ async def lifespan(app: FastAPI):
     await runtime.shutdown()
 
 
-app = FastAPI(title="Intercom AI Hub — Clear-Com ↔ LAON", version="1.0.0", lifespan=lifespan)
+app = FastAPI(title="CommsHub — Live Intercom AI Hub", version="1.0.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -903,8 +920,8 @@ async def api_expand_channels(count: int):
                 ChannelConfig(
                     id=f"ch_ext_{idx}",
                     index=idx,
-                    name=f"Ext {'Clear-Com RX' if is_rx else 'LAON TX'} {idx}",
-                    short_label=f"EX-{idx}",
+                    name=f"Ext {'Remote RX' if is_rx else 'House TX'} {idx}",
+                    short_label=f"{'RX' if is_rx else 'TX'}-{idx}",
                     color="#38bdf8" if is_rx else "#10b981",
                     direction=Direction.RX_OVERSEAS if is_rx else Direction.TX_LOCAL,
                     physical_input=idx,

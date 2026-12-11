@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 from pathlib import Path
 from typing import Any, Callable, Coroutine, Optional
@@ -18,8 +20,20 @@ def find_cloudflared() -> Optional[str]:
     found = shutil.which("cloudflared")
     if found:
         return found
-    for candidate in ("/opt/homebrew/bin/cloudflared", "/usr/local/bin/cloudflared", "/usr/bin/cloudflared"):
-        if Path(candidate).exists():
+    candidates = [
+        "/opt/homebrew/bin/cloudflared",
+        "/usr/local/bin/cloudflared",
+        "/usr/bin/cloudflared",
+    ]
+    if sys.platform == "win32":
+        local_app = os.environ.get("LOCALAPPDATA", "")
+        candidates = [
+            r"C:\Program Files\cloudflared\cloudflared.exe",
+            r"C:\Program Files (x86)\cloudflared\cloudflared.exe",
+            str(Path(local_app) / "Microsoft" / "WinGet" / "Links" / "cloudflared.exe") if local_app else "",
+        ] + candidates
+    for candidate in candidates:
+        if candidate and Path(candidate).exists():
             return candidate
     return None
 
@@ -53,7 +67,8 @@ class CloudflareTunnelManager:
         bin_path = find_cloudflared()
         if not bin_path:
             self.state = "error"
-            self.last_error = "cloudflared가 설치되어 있지 않습니다. (brew install cloudflared)"
+            hint = "winget install Cloudflare.cloudflared" if sys.platform == "win32" else "brew install cloudflared"
+            self.last_error = f"cloudflared가 설치되어 있지 않습니다. ({hint})"
             return self.status()
 
         try:

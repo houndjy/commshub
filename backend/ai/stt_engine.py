@@ -4,7 +4,10 @@ import asyncio
 import base64
 import io
 import logging
+import os
+import platform
 import re
+import sys
 import threading
 import time
 import wave
@@ -198,14 +201,162 @@ class LocalMLXWhisperSTT:
         }
 
 
+def _map_faster_whisper_model(model_name: str) -> str:
+    """Maps Apple MLX repo names (e.g. mlx-community/whisper-large-v3-turbo) to faster-whisper model names."""
+    override = os.environ.get("COMMSHUB_WHISPER_MODEL", "").strip()
+    if override:
+        return override
+    low = (model_name or "").lower()
+    if "large-v3-turbo" in low or "turbo" in low:
+        return "large-v3-turbo"
+    if "large-v3" in low:
+        return "large-v3"
+    if "medium" in low:
+        return "medium"
+    if "small" in low:
+        return "small"
+    if "base" in low:
+        return "base"
+    if "tiny" in low:
+        return "tiny"
+    return model_name or "large-v3-turbo"
+
+
+class LocalFasterWhisperSTT:
+    """Cross-platform (Windows / Linux / Intel Mac) on-device Whisper via faster-whisper (CUDA or CPU)."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self.status: str = "idle"
+        self.loaded_model: Optional[str] = None
+        self.last_error: Optional[str] = None
+        self._model = None
+        self._device: str = "auto"
+
+    def _ensure_model(self, model_name: str) -> None:
+        mapped = _map_faster_whisper_model(model_name)
+        if self._model is not None and self.loaded_model == mapped:
+            return
+        from faster_whisper import WhisperModel
+
+        device = os.environ.get("COMMSHUB_WHISPER_DEVICE", "auto").strip() or "auto"
+        compute_type = os.environ.get("COMMSHUB_WHISPER_COMPUTE", "").strip()
+        if not compute_type:
+            if device == "cuda":
+                compute_type = "float16"
+            elif device == "cpu":
+                compute_type = "int8"
+            else:
+                try:
+                    import ctranslate2
+
+                    if ctranslate2.get_cuda_device_count() > 0:
+                        device = "cuda"
+                        compute_type = "float16"
+                    else:
+                        device = "cpu"
+                        compute_type = "int8"
+                except Exception:
+                    device = "cpu"
+                    compute_type = "int8"
+        self._model = WhisperModel(mapped, device=device, compute_type=compute_type)
+        self.loaded_model = mapped
+        self._device = f"{device}:{compute_type}"
+
+    def preload(self, model_name: str) -> dict:
+        with self._lock:
+            self.status = "loading"
+            self.last_error = None
+            try:
+                self._ensure_model(model_name)
+                self.status = "ready"
+            except Exception as exc:
+                self.status = "error"
+                self.last_error = str(exc)
+                logger.error("Failed to preload faster-whisper (%s): %s", model_name, exc)
+        return self.info()
+
+    def transcribe_sync(
+        self,
+        pcm: np.ndarray,
+        model_name: str,
+        language: str = "auto",
+        initial_prompt: str = "",
+    ) -> STTResult:
+        t0 = time.perf_counter()
+        clip_rms = float(np.sqrt(np.mean(pcm.astype(np.float32) ** 2)) + 1e-9) if pcm.size else 0.0
+        if clip_rms < 0.008:
+            return STTResult(
+                text="",
+                detected_lang=language if language != "auto" else "en",
+                engine="local:faster-whisper",
+                latency_ms=0,
+            )
+
+        with self._lock:
+            try:
+                self.status = "loading" if self._model is None else "ready"
+                self._ensure_model(model_name)
+                self.status = "ready"
+                self.last_error = None
+
+                kwargs: dict = {
+                    "beam_size": 1,
+                    "condition_on_previous_text": False,
+                    "vad_filter": False,
+                    "compression_ratio_threshold": 2.0,
+                    "log_prob_threshold": -0.8,
+                    "no_speech_threshold": 0.5,
+                }
+                if language and language != "auto":
+                    kwargs["language"] = language
+                if initial_prompt:
+                    kwargs["initial_prompt"] = initial_prompt
+
+                segments, info = self._model.transcribe(pcm.astype(np.float32, copy=False), **kwargs)
+                kept: list[str] = []
+                for seg in segments:
+                    if getattr(seg, "no_speech_prob", 0.0) > 0.55 or getattr(seg, "compression_ratio", 1.0) > 2.1:
+                        continue
+                    if getattr(seg, "avg_logprob", 0.0) < -1.0:
+                        continue
+                    seg_txt = (seg.text or "").strip()
+                    if seg_txt:
+                        kept.append(seg_txt)
+                raw_text = " ".join(kept).strip()
+                text = filter_whisper_hallucination(raw_text)
+                det_lang = getattr(info, "language", None) or (language if language != "auto" else "en")
+                ms = int((time.perf_counter() - t0) * 1000)
+                return STTResult(text=text, detected_lang=det_lang, engine=f"local:faster-whisper({self._device})", latency_ms=ms)
+            except Exception as exc:
+                self.status = "error"
+                self.last_error = str(exc)
+                logger.error("faster-whisper error: %s", exc)
+                raise
+
+    def info(self) -> dict:
+        return {
+            "status": self.status,
+            "loaded_model": self.loaded_model,
+            "backend": f"faster-whisper ({self._device})",
+            "error": self.last_error,
+        }
+
+
+def _create_local_stt():
+    if sys.platform == "darwin" and platform.machine() == "arm64":
+        return LocalMLXWhisperSTT()
+    return LocalFasterWhisperSTT()
+
+
 class HybridSTTRouter:
     """
-    Routes STT between Cloud providers (Deepgram / OpenAI / Gemini) and Built-in M4 MLX-Whisper.
-    In ONLINE_FIRST mode, automatically falls back to local M4 on any network/timeout error.
+    Routes STT between Cloud providers (Deepgram / OpenAI / Gemini) and Local On-Device Whisper
+    (mlx-whisper on Apple Silicon, faster-whisper CUDA/CPU on Windows/Linux).
     """
 
     def __init__(self) -> None:
-        self.local = LocalMLXWhisperSTT()
+        self.local = _create_local_stt()
         self._http = httpx.AsyncClient(timeout=10.0)
         self.online_healthy: bool = True
         self.last_cloud_error: Optional[str] = None

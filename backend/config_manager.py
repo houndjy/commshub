@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 from typing import Optional
 
@@ -19,7 +20,10 @@ from models import (
     OSCTarget,
 )
 
-DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+if getattr(sys, "frozen", False):
+    DATA_DIR = Path(sys.executable).resolve().parent / "data"
+else:
+    DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 CONFIG_PATH = DATA_DIR / "config.json"
 
 
@@ -30,11 +34,11 @@ def build_operator_mic_channel() -> ChannelConfig:
     return ChannelConfig(
         id=OPERATOR_MIC_CHANNEL_ID,
         index=0,
-        name="오퍼레이터 마이크 (OP)",
+        name="Operator Mic (OP)",
         short_label="OP-MIC",
         color="#f59e0b",
         direction=Direction.INTERNAL,
-        physical_input=None,  # Uses dedicated operator_mic_device_index stream, never collides with 8x8 Ch 1!
+        physical_input=None,  # Dedicated operator mic stream, separate from intercom matrix channels
         enabled=True,
         muted=False,
         preset=InputPreset.CLEAN,
@@ -47,35 +51,35 @@ def build_operator_mic_channel() -> ChannelConfig:
 
 
 def build_default_config() -> AppConfig:
-    """Default 8/8 (16-channel) Clear-Com LQ-R4W8 ↔ LAON + dedicated Operator Mic configuration."""
+    """Universal default 8x8 (16-channel) Live Intercom + dedicated Operator Mic configuration."""
     groups = [
-        GroupConfig(id="grp_overseas", name="Overseas Clear-Com (RX)", color="#0ea5e9", description="해외 Clear-Com LQ-R4W8 수신 라인 (Port A~H Out)"),
-        GroupConfig(id="grp_local", name="Internal LAON (TX)", color="#10b981", description="내부 LAON 무선 인터컴 송신 라인 (Port A~H In)"),
-        GroupConfig(id="grp_showcall", name="Show Call / PD", color="#f59e0b", description="연출·기술감독 핵심 큐 라인"),
-        GroupConfig(id="grp_audio", name="Audio / FOH", color="#a855f7", description="음향·FOH·모니터 엔지니어"),
-        GroupConfig(id="grp_video", name="Camera / Video", color="#ec4899", description="카메라·스위처·비디오 엔지니어"),
+        GroupConfig(id="grp_overseas", name="Remote / External (RX)", color="#0ea5e9", description="External or remote intercom receive lines (RX 1~8)"),
+        GroupConfig(id="grp_local", name="House / Local (TX)", color="#10b981", description="Local house intercom transmit lines (TX 1~8)"),
+        GroupConfig(id="grp_showcall", name="Show Call / PD", color="#f59e0b", description="Director & Technical Director cue lines"),
+        GroupConfig(id="grp_audio", name="Audio / FOH", color="#a855f7", description="FOH, Monitor & Broadcast Audio engineers"),
+        GroupConfig(id="grp_video", name="Camera / Video", color="#ec4899", description="Camera operators, Switcher & Video engineers"),
     ]
 
     rx_specs = [
-        ("Show Call (EN)", "CC-A", "#38bdf8", ["grp_overseas", "grp_showcall"], InputPreset.INTERCOM),
-        ("Tech Director (EN)", "CC-B", "#0ea5e9", ["grp_overseas", "grp_showcall"], InputPreset.INTERCOM),
-        ("Audio / FOH (EN)", "CC-C", "#a855f7", ["grp_overseas", "grp_audio"], InputPreset.SPEECH_OVER_MUSIC),
-        ("Video / Cam (EN)", "CC-D", "#ec4899", ["grp_overseas", "grp_video"], InputPreset.INTERCOM),
-        ("Lighting / GFX (EN)", "CC-E", "#f97316", ["grp_overseas"], InputPreset.INTERCOM),
-        ("Stage / Floor (EN)", "CC-F", "#eab308", ["grp_overseas"], InputPreset.SPEECH_OVER_MUSIC),
-        ("Aux / Spare G (EN)", "CC-G", "#64748b", ["grp_overseas"], InputPreset.INTERCOM),
-        ("Aux / Spare H (EN)", "CC-H", "#64748b", ["grp_overseas"], InputPreset.INTERCOM),
+        ("Show Call (RX-1)", "RX-1", "#38bdf8", ["grp_overseas", "grp_showcall"], InputPreset.INTERCOM),
+        ("Tech Director (RX-2)", "RX-2", "#0ea5e9", ["grp_overseas", "grp_showcall"], InputPreset.INTERCOM),
+        ("Audio / FOH (RX-3)", "RX-3", "#a855f7", ["grp_overseas", "grp_audio"], InputPreset.SPEECH_OVER_MUSIC),
+        ("Video / Cam (RX-4)", "RX-4", "#ec4899", ["grp_overseas", "grp_video"], InputPreset.INTERCOM),
+        ("Lighting / GFX (RX-5)", "RX-5", "#f97316", ["grp_overseas"], InputPreset.INTERCOM),
+        ("Stage / Floor (RX-6)", "RX-6", "#eab308", ["grp_overseas"], InputPreset.SPEECH_OVER_MUSIC),
+        ("Aux / Spare 1 (RX-7)", "RX-7", "#64748b", ["grp_overseas"], InputPreset.INTERCOM),
+        ("Aux / Spare 2 (RX-8)", "RX-8", "#64748b", ["grp_overseas"], InputPreset.INTERCOM),
     ]
 
     tx_specs = [
-        ("국내 PD / 연출 (KR)", "LN-1", "#10b981", ["grp_local", "grp_showcall"], InputPreset.INTERCOM),
-        ("국내 TD / 기술 (KR)", "LN-2", "#14b8a6", ["grp_local", "grp_showcall"], InputPreset.INTERCOM),
-        ("국내 음향 FOH (KR)", "LN-3", "#8b5cf6", ["grp_local", "grp_audio"], InputPreset.SPEECH_OVER_MUSIC),
-        ("국내 카메라 (KR)", "LN-4", "#f43f5e", ["grp_local", "grp_video"], InputPreset.INTERCOM),
-        ("국내 조명/영상 (KR)", "LN-5", "#fb923c", ["grp_local"], InputPreset.INTERCOM),
-        ("국내 무대감독 (KR)", "LN-6", "#facc15", ["grp_local"], InputPreset.SPEECH_OVER_MUSIC),
-        ("LAON 4W(C) Spare", "LN-7", "#94a3b8", ["grp_local"], InputPreset.INTERCOM),
-        ("LAON 4W(D) Spare", "LN-8", "#94a3b8", ["grp_local"], InputPreset.INTERCOM),
+        ("House PD / Director (TX-1)", "TX-1", "#10b981", ["grp_local", "grp_showcall"], InputPreset.INTERCOM),
+        ("House TD / Tech (TX-2)", "TX-2", "#14b8a6", ["grp_local", "grp_showcall"], InputPreset.INTERCOM),
+        ("House Audio / FOH (TX-3)", "TX-3", "#8b5cf6", ["grp_local", "grp_audio"], InputPreset.SPEECH_OVER_MUSIC),
+        ("House Camera / Video (TX-4)", "TX-4", "#f43f5e", ["grp_local", "grp_video"], InputPreset.INTERCOM),
+        ("House Lighting / GFX (TX-5)", "TX-5", "#fb923c", ["grp_local"], InputPreset.INTERCOM),
+        ("House Stage Manager (TX-6)", "TX-6", "#facc15", ["grp_local"], InputPreset.SPEECH_OVER_MUSIC),
+        ("Aux / Spare 3 (TX-7)", "TX-7", "#94a3b8", ["grp_local"], InputPreset.INTERCOM),
+        ("Aux / Spare 4 (TX-8)", "TX-8", "#94a3b8", ["grp_local"], InputPreset.INTERCOM),
     ]
 
     channels: list[ChannelConfig] = [build_operator_mic_channel()]
@@ -208,7 +212,7 @@ def build_default_config() -> AppConfig:
     ]
 
     return AppConfig(
-        session_name="Live Broadcast — Clear-Com LQ-R4W8 ↔ LAON",
+        session_name="CommsHub — Live Intercom Session",
         channels=channels,
         groups=groups,
         glossary=glossary,

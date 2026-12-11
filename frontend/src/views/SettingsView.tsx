@@ -211,9 +211,9 @@ export const SettingsView: React.FC<Props> = ({ config, status, operatorToken, o
     <div className="settings-scroll">
       <div className="settings-sticky-bar">
         <div>
-          <h2 style={{ fontSize: 18 }}>시스템 설정 — Clear-Com LQ-R4W8 ↔ LAON 통합 허브</h2>
+          <h2 style={{ fontSize: 18 }}>CommsHub 시스템 설정 — Live Intercom AI & Show Control</h2>
           <div style={{ fontSize: 12, color: 'var(--text-2)', marginTop: 3 }}>
-            Mac 메인 서버 설정 (저장 시 Windows/iPad 웹 뷰어 전체에 실시간 동기화)
+            Mac 메인 서버 설정 (저장 시 Windows/iPad/외부 웹 뷰어 전체에 실시간 동기화)
           </div>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -381,7 +381,7 @@ export const SettingsView: React.FC<Props> = ({ config, status, operatorToken, o
           </div>
 
           <div className="field">
-            <label>🎛️ 메인 8x8 인터콤 오디오 인터페이스 (Clear-Com ↔ LAON 16ch / Dante DVS · 48kHz 자동 리샘플링)</label>
+            <label>🎛️ 메인 인터콤 오디오 인터페이스 (USB 16~64ch / Dante DVS / AES67 · 48kHz 자동 리샘플링)</label>
             <select
               className="select"
               value={draft.audio.input_device_index ?? ''}
@@ -415,7 +415,7 @@ export const SettingsView: React.FC<Props> = ({ config, status, operatorToken, o
 
         <div className="grid-2">
           <div className="field">
-            <label>Clear-Com ↔ LAON 4-Wire 에코 중복 억제</label>
+            <label>4-Wire / 인터콤 크로스토크 에코 중복 억제</label>
             <label style={{ display: 'flex', alignItems: 'center', gap: 8, paddingTop: 6, color: 'var(--text-0)', fontSize: 12 }}>
               <input
                 type="checkbox"
@@ -502,8 +502,8 @@ export const SettingsView: React.FC<Props> = ({ config, status, operatorToken, o
                         setDraft({ ...draft, channels: next });
                       }}
                     >
-                      <option value="rx_clearcom">Clear-Com RX</option>
-                      <option value="tx_laon">LAON TX</option>
+                      <option value="rx_clearcom">Remote / External RX</option>
+                      <option value="tx_laon">House / Local TX</option>
                       <option value="internal">Internal</option>
                     </select>
                   </td>

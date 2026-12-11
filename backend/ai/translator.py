@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
+import platform
+import sys
 import threading
 import time
 from dataclasses import dataclass
@@ -121,14 +124,117 @@ class LocalMLXTranslator:
         }
 
 
+def _map_ollama_model(model_name: str) -> str:
+    override = os.environ.get("COMMSHUB_OLLAMA_MODEL", "").strip()
+    if override:
+        return override
+    low = (model_name or "").lower()
+    if "7b" in low:
+        return "qwen2.5:7b"
+    if "3b" in low:
+        return "qwen2.5:3b"
+    if "1.5b" in low:
+        return "qwen2.5:1.5b"
+    if "/" not in (model_name or "") and ":" in (model_name or ""):
+        return model_name
+    return "qwen2.5:3b"
+
+
+class LocalOllamaTranslator:
+    """Cross-platform (Windows / Linux / Intel Mac) local LLM translator via Ollama HTTP API."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self.status: str = "idle"
+        self.loaded_model_name: Optional[str] = None
+        self.last_error: Optional[str] = None
+        self.base_url: str = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
+
+    def preload(self, model_name: str) -> dict:
+        mapped = _map_ollama_model(model_name)
+        with self._lock:
+            self.status = "loading"
+            self.last_error = None
+            try:
+                r = httpx.get(f"{self.base_url}/api/tags", timeout=3.0)
+                r.raise_for_status()
+                models = [m.get("name", "") for m in r.json().get("models", [])]
+                if any(m == mapped or m.startswith(mapped.split(":")[0]) for m in models):
+                    self.loaded_model_name = mapped
+                    self.status = "ready"
+                else:
+                    self.status = "error"
+                    self.last_error = f"Ollama 실행 중이나 모델 '{mapped}' 없음 (ollama pull {mapped})"
+            except Exception as exc:
+                self.status = "error"
+                self.last_error = f"Ollama 미실행 ({self.base_url}): {exc}"
+                logger.info("Local Ollama not available: %s", exc)
+        return self.info()
+
+    def translate_sync(
+        self,
+        text: str,
+        target_lang: str,
+        model_name: str,
+        glossary_hint: str = "",
+    ) -> TranslationResult:
+        t0 = time.perf_counter()
+        mapped = _map_ollama_model(model_name)
+        lang_label = LANG_NAMES.get(target_lang, target_lang)
+        sys_prompt = (
+            f"You are a real-time live broadcast intercom translator. "
+            f"Translate the user's intercom line concisely and naturally into {lang_label}. "
+            f"Keep technical broadcast terms accurate. "
+            f"Output ONLY the translated text without quotes or commentary."
+        )
+        if glossary_hint:
+            sys_prompt += f" Key terms: {glossary_hint}"
+
+        with self._lock:
+            r = httpx.post(
+                f"{self.base_url}/api/chat",
+                json={
+                    "model": mapped,
+                    "stream": False,
+                    "options": {"temperature": 0.1, "num_predict": 160},
+                    "messages": [
+                        {"role": "system", "content": sys_prompt},
+                        {"role": "user", "content": text},
+                    ],
+                },
+                timeout=12.0,
+            )
+            r.raise_for_status()
+            out = (r.json().get("message", {}).get("content") or "").strip().strip('"').strip()
+            self.loaded_model_name = mapped
+            self.status = "ready"
+            self.last_error = None
+            ms = int((time.perf_counter() - t0) * 1000)
+            return TranslationResult(text=out, engine=f"local:ollama({mapped})", latency_ms=ms)
+
+    def info(self) -> dict:
+        return {
+            "status": self.status,
+            "loaded_model": self.loaded_model_name,
+            "backend": "ollama",
+            "error": self.last_error,
+        }
+
+
+def _create_local_translator():
+    if sys.platform == "darwin" and platform.machine() == "arm64":
+        return LocalMLXTranslator()
+    return LocalOllamaTranslator()
+
+
 class HybridTranslationRouter:
     """
     Translates intercom lines using Cloud (Gemini / OpenAI / DeepL) when online & configured,
-    automatically falling back to Built-in M4 MLX-LM local LLM when offline or unconfigured.
+    automatically falling back to local LLM (MLX-LM on Apple Silicon, Ollama on Windows/Linux).
     """
 
     def __init__(self) -> None:
-        self.local = LocalMLXTranslator()
+        self.local = _create_local_translator()
         self._http = httpx.AsyncClient(timeout=8.0)
         self.online_healthy: bool = True
         self.last_cloud_error: Optional[str] = None

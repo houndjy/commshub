@@ -142,14 +142,14 @@ class ControlIOConfig(BaseModel):
     midi_inbound_enabled: bool = False
     midi_inbound_port: str = ""
     mdns_enabled: bool = True
-    mdns_name: str = "intercom-hub"
+    mdns_name: str = "commshub"
     server_port: int = 8765
     operator_password: str = "1234"
     viewer_pin: str = "0000"
 
 
 class AppConfig(BaseModel):
-    session_name: str = "Live Show — Clear-Com ↔ LAON"
+    session_name: str = "CommsHub — Live Intercom Session"
     channels: list[ChannelConfig] = Field(default_factory=list)
     groups: list[GroupConfig] = Field(default_factory=list)
     glossary: list[GlossaryEntry] = Field(default_factory=list)

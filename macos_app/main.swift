@@ -62,7 +62,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let appMenuItem = NSMenuItem()
         mainMenu.addItem(appMenuItem)
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "Intercom AI Hub 종료", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: "CommsHub 종료", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appMenuItem.submenu = appMenu
 
         let editMenuItem = NSMenuItem()
@@ -91,8 +91,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func setupStatusBar() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let btn = statusItem.button {
-            btn.title = "🎙️ HUB"
-            btn.toolTip = "Intercom AI Hub — Clear-Com ↔ LAON"
+            btn.title = "🎙️ CommsHub"
+            btn.toolTip = "CommsHub — Live Intercom AI Hub"
         }
         rebuildStatusMenu()
     }
@@ -100,7 +100,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func rebuildStatusMenu() {
         let menu = NSMenu()
 
-        let titleItem = NSMenuItem(title: "Intercom AI Hub (8/8 서버 실행 중)", action: nil, keyEquivalent: "")
+        let titleItem = NSMenuItem(title: "CommsHub (서버 실행 중)", action: nil, keyEquivalent: "")
         titleItem.isEnabled = false
         menu.addItem(titleItem)
 
@@ -148,7 +148,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             backing: .buffered,
             defer: false
         )
-        mainWindow.title = "Intercom AI Hub — Clear-Com ↔ LAON"
+        mainWindow.title = "CommsHub — Live Intercom AI Hub"
         mainWindow.backgroundColor = NSColor(red: 0.035, green: 0.047, blue: 0.071, alpha: 1.0)
         mainWindow.appearance = NSAppearance(named: .darkAqua)
         mainWindow.delegate = self
@@ -162,8 +162,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let splashHTML = """
         <!doctype html>
         <html><body style="margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#090c12;color:#e2e8f0;font-family:-apple-system,sans-serif;">
-          <div style="font-size:24px;font-weight:800;letter-spacing:0.04em;color:#38bdf8;">INTERCOM AI HUB</div>
-          <div style="margin-top:8px;font-size:13px;color:#94a3b8;">Clear-Com LQ-R4W8 ↔ LAON 8/8 서버 시작 중...</div>
+          <div style="font-size:24px;font-weight:800;letter-spacing:0.04em;color:#38bdf8;">COMMSHUB</div>
+          <div style="margin-top:8px;font-size:13px;color:#94a3b8;">Live Intercom AI & Show Control 서버 시작 중...</div>
         </body></html>
         """
         webView.loadHTMLString(splashHTML, baseURL: nil)
