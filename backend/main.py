@@ -261,6 +261,15 @@ class IntercomHubRuntime:
         loop = asyncio.get_running_loop()
         self.audio.attach_loop(loop)
         self.tunnel.attach_loop(loop)
+
+        def _push_ai_progress() -> None:
+            try:
+                asyncio.run_coroutine_threadsafe(self.broadcast_status(), loop)
+            except Exception:
+                pass
+
+        self.stt.local.set_progress_listener(_push_ai_progress)
+        self.translator.local.set_progress_listener(_push_ai_progress)
         cfg = self.cfg_mgr.config
         await self.osc.start_server(cfg.control.osc_inbound_port, cfg.control.osc_inbound_enabled)
         if cfg.control.mdns_enabled:
@@ -1384,7 +1393,10 @@ async def serve_spa(full_path: str):
         raise HTTPException(status_code=404, detail="Not found")
     index_file = FRONTEND_DIST / "index.html"
     if index_file.exists():
-        return FileResponse(str(index_file))
+        return FileResponse(
+            str(index_file),
+            headers={"Cache-Control": "no-store, no-cache, must-revalidate", "Pragma": "no-cache"},
+        )
     return Response(
         content="<h1>Intercom AI Hub Backend Running</h1><p>Build frontend in frontend/ to serve UI.</p>",
         media_type="text/html",

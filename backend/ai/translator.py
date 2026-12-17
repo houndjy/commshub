@@ -13,6 +13,7 @@ from typing import Optional
 import httpx
 
 from ai.mlx_queue import PRIORITY_PRELOAD, PRIORITY_TRANSLATION, mlx_gpu_queue
+from ai.model_progress import download_hf_repo_with_progress
 from models import AIConfig, RoutingMode
 
 logger = logging.getLogger("intercom.translator")
@@ -45,23 +46,44 @@ class LocalMLXTranslator:
         self._model = None
         self._tokenizer = None
         self.last_error: Optional[str] = None
+        self.progress: int = 0
+        self.message: str = ""
+        self._on_progress = None
+
+    def set_progress_listener(self, cb) -> None:
+        self._on_progress = cb
+
+    def _update_progress(self, pct: int, msg: str) -> None:
+        self.progress = max(0, min(100, int(pct)))
+        self.message = msg
+        if self._on_progress:
+            try:
+                self._on_progress()
+            except Exception:
+                pass
 
     def preload(self, model_name: str) -> dict:
         with self._lock:
             if self.loaded_model_name == model_name and self._model is not None:
                 self.status = "ready"
+                self._update_progress(100, f"준비 완료 ({model_name.split('/')[-1]})")
                 return self.info()
             self.status = "loading"
             self.last_error = None
+            self._update_progress(2, f"번역 모델 확인 중 ({model_name.split('/')[-1]})...")
             try:
                 from mlx_lm import load
 
+                download_hf_repo_with_progress(model_name, on_progress=self._update_progress)
+                self._update_progress(92, "Metal GPU 메모리 로드 중...")
                 self._model, self._tokenizer = load(model_name)
                 self.loaded_model_name = model_name
                 self.status = "ready"
+                self._update_progress(100, f"준비 완료 ({model_name.split('/')[-1]})")
             except Exception as exc:
                 self.status = "error"
                 self.last_error = str(exc)
+                self._update_progress(0, f"로드 실패: {exc}")
                 logger.error("Failed to load mlx-lm (%s): %s", model_name, exc)
         return self.info()
 
@@ -120,6 +142,8 @@ class LocalMLXTranslator:
         return {
             "status": self.status,
             "loaded_model": self.loaded_model_name,
+            "progress": self.progress,
+            "message": self.message,
             "error": self.last_error,
         }
 
@@ -148,13 +172,29 @@ class LocalOllamaTranslator:
         self.status: str = "idle"
         self.loaded_model_name: Optional[str] = None
         self.last_error: Optional[str] = None
+        self.progress: int = 0
+        self.message: str = ""
+        self._on_progress = None
         self.base_url: str = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
+
+    def set_progress_listener(self, cb) -> None:
+        self._on_progress = cb
+
+    def _update_progress(self, pct: int, msg: str) -> None:
+        self.progress = max(0, min(100, int(pct)))
+        self.message = msg
+        if self._on_progress:
+            try:
+                self._on_progress()
+            except Exception:
+                pass
 
     def preload(self, model_name: str) -> dict:
         mapped = _map_ollama_model(model_name)
         with self._lock:
             self.status = "loading"
             self.last_error = None
+            self._update_progress(35, f"Ollama 연결 확인 중 ({mapped})...")
             try:
                 r = httpx.get(f"{self.base_url}/api/tags", timeout=3.0)
                 r.raise_for_status()
@@ -162,12 +202,15 @@ class LocalOllamaTranslator:
                 if any(m == mapped or m.startswith(mapped.split(":")[0]) for m in models):
                     self.loaded_model_name = mapped
                     self.status = "ready"
+                    self._update_progress(100, f"준비 완료 (Ollama · {mapped})")
                 else:
                     self.status = "error"
                     self.last_error = f"Ollama 실행 중이나 모델 '{mapped}' 없음 (ollama pull {mapped})"
+                    self._update_progress(0, self.last_error)
             except Exception as exc:
                 self.status = "error"
                 self.last_error = f"Ollama 미실행 ({self.base_url}): {exc}"
+                self._update_progress(0, "Ollama 미실행")
                 logger.info("Local Ollama not available: %s", exc)
         return self.info()
 
@@ -217,6 +260,8 @@ class LocalOllamaTranslator:
             "status": self.status,
             "loaded_model": self.loaded_model_name,
             "backend": "ollama",
+            "progress": self.progress,
+            "message": self.message,
             "error": self.last_error,
         }
 

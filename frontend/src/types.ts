@@ -225,8 +225,8 @@ export interface SystemStatus {
   ring_buffer: { enabled: boolean; clip_count: number; ram_kb: number };
   ai: {
     routing_mode: string;
-    local_stt: { status: string; loaded_model: string | null; error: string | null };
-    local_translator: { status: string; loaded_model: string | null; error: string | null };
+    local_stt: { status: string; loaded_model: string | null; progress?: number; message?: string; backend?: string; error: string | null };
+    local_translator: { status: string; loaded_model: string | null; progress?: number; message?: string; backend?: string; error: string | null };
     mlx_queue?: { busy: boolean; active_task: string; queued: number; completed: number; dropped_drafts: number };
     cloud_stt_provider: string;
     cloud_translator_provider: string;

@@ -24,6 +24,7 @@ from ai.mlx_queue import (
     PRIORITY_STT_FINAL,
     mlx_gpu_queue,
 )
+from ai.model_progress import download_hf_repo_with_progress
 from models import AIConfig, RoutingMode
 
 logger = logging.getLogger("intercom.stt")
@@ -111,22 +112,42 @@ class LocalMLXWhisperSTT:
         self.status: str = "idle"  # idle | loading | ready | error
         self.loaded_model: Optional[str] = None
         self.last_error: Optional[str] = None
+        self.progress: int = 0
+        self.message: str = ""
+        self._on_progress = None
+
+    def set_progress_listener(self, cb) -> None:
+        self._on_progress = cb
+
+    def _update_progress(self, pct: int, msg: str) -> None:
+        self.progress = max(0, min(100, int(pct)))
+        self.message = msg
+        if self._on_progress:
+            try:
+                self._on_progress()
+            except Exception:
+                pass
 
     def preload(self, model_name: str) -> dict:
         with self._lock:
             self.status = "loading"
             self.last_error = None
+            self._update_progress(2, f"STT 모델 확인 중 ({model_name.split('/')[-1]})...")
             try:
                 import mlx_whisper
 
-                # Warm up with 0.5s silence so HuggingFace downloads & Metal kernels compile
+                download_hf_repo_with_progress(model_name, on_progress=self._update_progress)
+                self._update_progress(92, "Metal GPU 워밍업 중...")
+                # Warm up with 0.5s silence so Metal kernels compile
                 silence = np.zeros(8000, dtype=np.float32)
                 mlx_whisper.transcribe(silence, path_or_hf_repo=model_name, condition_on_previous_text=False)
                 self.loaded_model = model_name
                 self.status = "ready"
+                self._update_progress(100, f"준비 완료 ({model_name.split('/')[-1]})")
             except Exception as exc:
                 self.status = "error"
                 self.last_error = str(exc)
+                self._update_progress(0, f"로드 실패: {exc}")
                 logger.error("Failed to preload mlx-whisper (%s): %s", model_name, exc)
         return self.info()
 
@@ -197,6 +218,8 @@ class LocalMLXWhisperSTT:
         return {
             "status": self.status,
             "loaded_model": self.loaded_model,
+            "progress": self.progress,
+            "message": self.message,
             "error": self.last_error,
         }
 
@@ -222,6 +245,16 @@ def _map_faster_whisper_model(model_name: str) -> str:
     return model_name or "large-v3-turbo"
 
 
+FASTER_WHISPER_HF_REPOS = {
+    "large-v3-turbo": "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
+    "large-v3": "Systran/faster-whisper-large-v3",
+    "medium": "Systran/faster-whisper-medium",
+    "small": "Systran/faster-whisper-small",
+    "base": "Systran/faster-whisper-base",
+    "tiny": "Systran/faster-whisper-tiny",
+}
+
+
 class LocalFasterWhisperSTT:
     """Cross-platform (Windows / Linux / Intel Mac) on-device Whisper via faster-whisper (CUDA or CPU)."""
 
@@ -230,14 +263,39 @@ class LocalFasterWhisperSTT:
         self.status: str = "idle"
         self.loaded_model: Optional[str] = None
         self.last_error: Optional[str] = None
+        self.progress: int = 0
+        self.message: str = ""
+        self._on_progress = None
         self._model = None
         self._device: str = "auto"
+
+    def set_progress_listener(self, cb) -> None:
+        self._on_progress = cb
+
+    def _update_progress(self, pct: int, msg: str) -> None:
+        self.progress = max(0, min(100, int(pct)))
+        self.message = msg
+        if self._on_progress:
+            try:
+                self._on_progress()
+            except Exception:
+                pass
 
     def _ensure_model(self, model_name: str) -> None:
         mapped = _map_faster_whisper_model(model_name)
         if self._model is not None and self.loaded_model == mapped:
             return
         from faster_whisper import WhisperModel
+
+        repo_id = FASTER_WHISPER_HF_REPOS.get(mapped)
+        model_source = mapped
+        if repo_id:
+            try:
+                local_dir = download_hf_repo_with_progress(repo_id, on_progress=self._update_progress)
+                if local_dir:
+                    model_source = local_dir
+            except Exception as dl_exc:
+                logger.debug("HF progress pre-download fallback (%s): %s", repo_id, dl_exc)
 
         device = os.environ.get("COMMSHUB_WHISPER_DEVICE", "auto").strip() or "auto"
         compute_type = os.environ.get("COMMSHUB_WHISPER_COMPUTE", "").strip()
@@ -261,7 +319,8 @@ class LocalFasterWhisperSTT:
                     compute_type = "int8"
         if device == "cuda":
             try:
-                model = WhisperModel(mapped, device="cuda", compute_type=compute_type)
+                self._update_progress(92, f"CUDA GPU 로드 및 테스트 중 ({mapped})...")
+                model = WhisperModel(model_source, device="cuda", compute_type=compute_type)
                 # Probe actual CUDA/cuBLAS execution with 0.5s silence (catches missing cublas64_12.dll immediately)
                 segs, _ = model.transcribe(np.zeros(8000, dtype=np.float32), beam_size=1, vad_filter=False)
                 for _ in segs:
@@ -279,7 +338,8 @@ class LocalFasterWhisperSTT:
                 device = "cpu"
                 compute_type = "int8"
 
-        self._model = WhisperModel(mapped, device=device, compute_type=compute_type)
+        self._update_progress(94, f"CPU(int8) 모델 로드 중 ({mapped})...")
+        self._model = WhisperModel(model_source, device=device, compute_type=compute_type)
         self.loaded_model = mapped
         self._device = f"{device}:{compute_type}"
         logger.info("faster-whisper loaded on %s (%s)", self._device, mapped)
@@ -288,12 +348,16 @@ class LocalFasterWhisperSTT:
         with self._lock:
             self.status = "loading"
             self.last_error = None
+            mapped = _map_faster_whisper_model(model_name)
+            self._update_progress(2, f"STT 모델 확인 중 ({mapped})...")
             try:
                 self._ensure_model(model_name)
                 self.status = "ready"
+                self._update_progress(100, f"준비 완료 ({mapped} · {self._device})")
             except Exception as exc:
                 self.status = "error"
                 self.last_error = str(exc)
+                self._update_progress(0, f"로드 실패: {exc}")
                 logger.error("Failed to preload faster-whisper (%s): %s", model_name, exc)
         return self.info()
 
@@ -377,6 +441,8 @@ class LocalFasterWhisperSTT:
             "status": self.status,
             "loaded_model": self.loaded_model,
             "backend": f"faster-whisper ({self._device})",
+            "progress": self.progress,
+            "message": self.message,
             "error": self.last_error,
         }
 

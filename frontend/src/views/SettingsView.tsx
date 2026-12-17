@@ -41,6 +41,28 @@ export const SettingsView: React.FC<Props> = ({ config, status, operatorToken, o
   const [devices, setDevices] = useState<AudioDevice[]>([]);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState('');
+  const [preloadFinishedMsg, setPreloadFinishedMsg] = useState('');
+  const wasLoadingRef = React.useRef(false);
+
+  const sttInfo = status?.ai.local_stt;
+  const transInfo = status?.ai.local_translator;
+  const isAiLoadingNow = sttInfo?.status === 'loading' || transInfo?.status === 'loading';
+
+  useEffect(() => {
+    if (isAiLoadingNow) {
+      wasLoadingRef.current = true;
+      setPreloadFinishedMsg('');
+    } else if (wasLoadingRef.current) {
+      wasLoadingRef.current = false;
+      if (sttInfo?.status === 'ready' && transInfo?.status === 'ready') {
+        setPreloadFinishedMsg('✅ 로컬 AI 모델(STT + 번역) 다운로드 및 로드가 모두 완료되었습니다!');
+      } else if (sttInfo?.status === 'ready') {
+        setPreloadFinishedMsg('✅ STT 모델 준비 완료! (번역은 Ollama 또는 클라우드 API를 확인하세요)');
+      } else if (sttInfo?.status === 'error' || transInfo?.status === 'error') {
+        setPreloadFinishedMsg('');
+      }
+    }
+  }, [isAiLoadingNow, sttInfo?.status, transInfo?.status]);
 
   const authHeaders = (json = false): Record<string, string> => {
     const h: Record<string, string> = {};
@@ -287,28 +309,75 @@ export const SettingsView: React.FC<Props> = ({ config, status, operatorToken, o
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, background: 'var(--bg-0)', padding: '10px 12px', borderRadius: 8, border: '1px solid var(--border)' }}>
-          <div style={{ display: 'flex', gap: 12, fontSize: 12, flexWrap: 'wrap' }}>
-            <span>
-              내장 STT 상태: <strong style={{ color: status?.ai.local_stt.status === 'ready' ? '#22c55e' : '#f59e0b' }}>{status?.ai.local_stt.status || 'idle'}</strong>
-            </span>
-            <span>
-              내장 번역 상태: <strong style={{ color: status?.ai.local_translator.status === 'ready' ? '#22c55e' : '#f59e0b' }}>{status?.ai.local_translator.status || 'idle'}</strong>
-            </span>
-            {status?.ai.mlx_queue && (
-              <span style={{ fontFamily: 'var(--mono)', color: 'var(--text-2)' }}>
-                AI 큐: {status.ai.mlx_queue.active_task} (대기 {status.ai.mlx_queue.queued} · 스킵 Draft {status.ai.mlx_queue.dropped_drafts})
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, background: 'var(--bg-0)', padding: '12px 14px', borderRadius: 8, border: '1px solid var(--border)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+            <div style={{ display: 'flex', gap: 12, fontSize: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+              <span>
+                내장 STT:{' '}
+                <strong style={{ color: sttInfo?.status === 'ready' ? '#22c55e' : sttInfo?.status === 'error' ? '#ef4444' : '#f59e0b' }}>
+                  {sttInfo?.status === 'ready' ? '준비 완료 ✓' : sttInfo?.status === 'loading' ? `로드 중 ${sttInfo?.progress ?? 0}%` : sttInfo?.status || 'idle'}
+                </strong>
               </span>
-            )}
+              <span>
+                내장 번역:{' '}
+                <strong style={{ color: transInfo?.status === 'ready' ? '#22c55e' : transInfo?.status === 'error' ? '#ef4444' : '#f59e0b' }}>
+                  {transInfo?.status === 'ready' ? '준비 완료 ✓' : transInfo?.status === 'loading' ? `로드 중 ${transInfo?.progress ?? 0}%` : transInfo?.status || 'idle'}
+                </strong>
+              </span>
+              {status?.ai.mlx_queue && (
+                <span style={{ fontFamily: 'var(--mono)', color: 'var(--text-2)' }}>
+                  AI 큐: {status.ai.mlx_queue.active_task} (대기 {status.ai.mlx_queue.queued} · 스킵 Draft {status.ai.mlx_queue.dropped_drafts})
+                </span>
+              )}
+            </div>
+            <button className="btn success" onClick={handlePreloadAI} disabled={isAiLoading}>
+              <Download size={14} />{' '}
+              {isAiLoading
+                ? '모델 다운로드 / 로드 중...'
+                : isMlx
+                  ? '로컬 AI 모델 로드 / 최초 다운로드'
+                  : '로컬 AI 모델 로드 / Ollama 연결 확인'}
+            </button>
           </div>
-          <button className="btn success" onClick={handlePreloadAI} disabled={isAiLoading}>
-            <Download size={14} />{' '}
-            {isAiLoading
-              ? '모델 로드 중...'
-              : isMlx
-                ? '로컬 AI 모델 로드 / 최초 다운로드'
-                : '로컬 AI 모델 로드 / Ollama 연결 확인'}
-          </button>
+
+          {(sttInfo?.status === 'loading' || transInfo?.status === 'loading' || (sttInfo?.progress ?? 0) > 0 || (transInfo?.progress ?? 0) > 0) && (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 10 }}>
+              {[
+                { label: 'STT 모델', info: sttInfo, color: '#38bdf8' },
+                { label: '번역 모델', info: transInfo, color: '#10b981' },
+              ].map(({ label, info, color }) => {
+                const pct = info?.status === 'ready' ? 100 : info?.progress ?? 0;
+                const barColor = info?.status === 'ready' ? '#22c55e' : info?.status === 'error' ? '#ef4444' : color;
+                return (
+                  <div key={label} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--text-1)' }}>
+                      <span>
+                        <strong>{label}</strong>{' '}
+                        <span style={{ color: 'var(--text-2)' }}>{info?.message || (info?.status === 'ready' ? '준비 완료' : '대기 중')}</span>
+                      </span>
+                      <span style={{ fontFamily: 'var(--mono)', fontWeight: 700, color: barColor }}>{pct}%</span>
+                    </div>
+                    <div style={{ height: 7, background: 'var(--bg-2)', borderRadius: 999, overflow: 'hidden' }}>
+                      <div
+                        style={{
+                          width: `${pct}%`,
+                          height: '100%',
+                          background: barColor,
+                          transition: 'width 0.25s ease',
+                        }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {preloadFinishedMsg && (
+            <div style={{ fontSize: 12, fontWeight: 700, color: '#86efac', background: 'rgba(34,197,94,0.14)', border: '1px solid rgba(34,197,94,0.4)', borderRadius: 6, padding: '7px 10px' }}>
+              {preloadFinishedMsg}
+            </div>
+          )}
         </div>
         {(status?.ai.local_stt.error || status?.ai.local_translator.error) && (
           <div style={{ fontSize: 11, color: '#fca5a5', background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.35)', borderRadius: 6, padding: '6px 10px', fontFamily: 'var(--mono)' }}>

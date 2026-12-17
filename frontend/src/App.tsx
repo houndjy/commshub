@@ -112,6 +112,8 @@ export const App: React.FC = () => {
   const [clock, setClock] = useState(liveTimecode());
   const [copiedLan, setCopiedLan] = useState(false);
   const [copiedExt, setCopiedExt] = useState(false);
+  const [aiReadyBanner, setAiReadyBanner] = useState(false);
+  const prevAiLoadingRef = useRef(false);
 
   // Inputs
   const [hybridChannelId, setHybridChannelId] = useState<string>('');
@@ -342,6 +344,22 @@ export const App: React.FC = () => {
     const d = await r.json();
     setConfig(d);
   };
+
+  useEffect(() => {
+    const loadingNow =
+      status?.ai.local_stt.status === 'loading' || status?.ai.local_translator.status === 'loading';
+    if (loadingNow) {
+      prevAiLoadingRef.current = true;
+    } else if (prevAiLoadingRef.current) {
+      prevAiLoadingRef.current = false;
+      if (status?.ai.local_stt.status === 'ready' || status?.ai.local_translator.status === 'ready') {
+        setAiReadyBanner(true);
+        const t = setTimeout(() => setAiReadyBanner(false), 6000);
+        return () => clearTimeout(t);
+      }
+    }
+    return undefined;
+  }, [status?.ai.local_stt.status, status?.ai.local_translator.status]);
 
   const showToastError = (msg: string) => {
     setToastError(msg);
@@ -736,6 +754,37 @@ export const App: React.FC = () => {
               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{cue.label}</span>
               {isOperatorMode && <X size={13} style={{ cursor: 'pointer', flexShrink: 0 }} onClick={clearCue} />}
             </div>
+          )}
+
+          {(status?.ai.local_stt.status === 'loading' || status?.ai.local_translator.status === 'loading') && (
+            <span
+              className="pill"
+              style={{
+                background: 'rgba(56,189,248,0.18)',
+                color: '#7dd3fc',
+                border: '1px solid rgba(56,189,248,0.45)',
+                fontFamily: 'var(--mono)',
+              }}
+              title={status?.ai.local_stt.message || status?.ai.local_translator.message || 'AI 모델 준비 중'}
+            >
+              AI 모델 로드{' '}
+              {status?.ai.local_stt.status === 'loading'
+                ? `STT ${status.ai.local_stt.progress ?? 0}%`
+                : `번역 ${status?.ai.local_translator.progress ?? 0}%`}
+            </span>
+          )}
+
+          {aiReadyBanner && (
+            <span
+              className="pill"
+              style={{
+                background: 'rgba(34,197,94,0.2)',
+                color: '#86efac',
+                border: '1px solid rgba(34,197,94,0.5)',
+              }}
+            >
+              ✅ AI 모델 준비 완료!
+            </span>
           )}
 
           {toastError && (
