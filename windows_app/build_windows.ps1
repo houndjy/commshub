@@ -18,24 +18,33 @@ Write-Host "[2/4] Preparing Python 3.11 Virtual Environment..." -ForegroundColor
 if (-not (Test-Path ".venv")) {
     python -m venv .venv
 }
-$Pip = Join-Path $RootDir ".venv\Scripts\pip.exe"
+$Python = Join-Path $RootDir ".venv\Scripts\python.exe"
 $PyInstaller = Join-Path $RootDir ".venv\Scripts\pyinstaller.exe"
 
-& $Pip install --upgrade pip
-& $Pip install -r backend\requirements-windows.txt pyinstaller
+& $Python -m pip install --upgrade pip
+& $Python -m pip install -r (Join-Path $RootDir "backend\requirements-windows.txt") pyinstaller
 
 Write-Host "[3/4] Bundling CommsHub.exe via PyInstaller..." -ForegroundColor Cyan
+$FrontendDist = Join-Path $RootDir "frontend\dist"
+$BackendDir = Join-Path $RootDir "backend"
+$DistDir = Join-Path $RootDir "windows_app\dist"
+$WorkDir = Join-Path $RootDir "windows_app\build"
+$LauncherPy = Join-Path $RootDir "windows_app\launcher.py"
+
 & $PyInstaller `
     --noconfirm `
     --clean `
     --windowed `
     --name "CommsHub" `
-    --distpath "windows_app\dist" `
-    --workpath "windows_app\build" `
-    --specpath "windows_app\build" `
-    --paths "backend" `
-    --add-data "frontend\dist;frontend\dist" `
-    --add-data "backend;backend" `
+    --distpath "$DistDir" `
+    --workpath "$WorkDir" `
+    --specpath "$WorkDir" `
+    --paths "$BackendDir" `
+    --add-data "$FrontendDist;frontend\dist" `
+    --add-data "$BackendDir;backend" `
+    --collect-data "faster_whisper" `
+    --collect-all "sounddevice" `
+    --collect-submodules "webview" `
     --hidden-import "uvicorn.logging" `
     --hidden-import "uvicorn.loops.auto" `
     --hidden-import "uvicorn.protocols.http.auto" `
@@ -45,6 +54,10 @@ Write-Host "[3/4] Bundling CommsHub.exe via PyInstaller..." -ForegroundColor Cya
     --hidden-import "mido.backends.rtmidi" `
     --hidden-import "scipy.signal" `
     --hidden-import "faster_whisper" `
-    windows_app\launcher.py
+    "$LauncherPy"
 
-Write-Host "[4/4] Done! Output: $RootDir\windows_app\dist\CommsHub\CommsHub.exe" -ForegroundColor Green
+if ($LASTEXITCODE -ne 0) {
+    throw "PyInstaller failed with exit code $LASTEXITCODE"
+}
+
+Write-Host "[4/4] Done! Output: $DistDir\CommsHub\CommsHub.exe" -ForegroundColor Green
