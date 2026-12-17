@@ -857,6 +857,11 @@ async def require_viewer(request: Request) -> None:
 
 
 # --- REST API Endpoints ---
+@app.get("/api/health")
+async def api_health():
+    return {"ok": True, "app": "CommsHub"}
+
+
 @app.get("/api/auth/pin-required")
 async def api_pin_required(request: Request):
     required_pin = (runtime.cfg_mgr.config.control.viewer_pin or "").strip()
