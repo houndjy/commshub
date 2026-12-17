@@ -15,14 +15,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelega
     var lanURL: String = "http://127.0.0.1:8765"
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Resolve project root: check sibling folder first, then fallback to default workspace path
+        // Resolve project root: check sibling folder first, then fallback to current working directory
         let bundleURL = Bundle.main.bundleURL
         let siblingRoot = bundleURL.deletingLastPathComponent().path
-        let defaultRoot = "/Users/minidrop/Desktop/antigravity/agent2/intercom-ai-hub"
         if FileManager.default.fileExists(atPath: "\(siblingRoot)/.venv/bin/python") {
             self.projectRoot = siblingRoot
         } else {
-            self.projectRoot = defaultRoot
+            self.projectRoot = FileManager.default.currentDirectoryPath
         }
 
         setupMainMenu()
