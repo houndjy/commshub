@@ -32,16 +32,24 @@ BASE_URL = f"http://127.0.0.1:{PORT}"
 
 
 def _setup_logging() -> None:
+    # PyInstaller --windowed sets sys.stdout / sys.stderr to None on Windows,
+    # which breaks libraries checking .isatty() (e.g. uvicorn / tqdm / rich).
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")
+
     data_dir = APP_DIR / "data"
     data_dir.mkdir(parents=True, exist_ok=True)
     log_path = data_dir / "server.log"
+    handlers: list[logging.Handler] = [logging.FileHandler(log_path, encoding="utf-8")]
+    if getattr(sys.stdout, "name", None) != os.devnull:
+        handlers.append(logging.StreamHandler(sys.stdout))
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-        handlers=[
-            logging.FileHandler(log_path, encoding="utf-8"),
-            logging.StreamHandler(sys.stdout),
-        ],
+        handlers=handlers,
+        force=True,
     )
 
 
@@ -66,7 +74,7 @@ class EmbeddedServer:
         import uvicorn
         from main import app  # type: ignore
 
-        config = uvicorn.Config(app, host="0.0.0.0", port=PORT, log_level="info")
+        config = uvicorn.Config(app, host="0.0.0.0", port=PORT, log_level="info", log_config=None)
         self._server = uvicorn.Server(config)
         self._thread = threading.Thread(target=self._server.run, daemon=True, name="commshub-uvicorn")
         self._thread.start()
