@@ -968,7 +968,7 @@ async def api_toggle_mute(channel_id: str):
     return {"channel_id": channel_id, "muted": ch.muted}
 
 
-@app.get("/api/audio/devices")
+@app.get("/api/audio/devices", dependencies=[Depends(require_operator)])
 async def api_audio_devices():
     return {"devices": list_audio_devices()}
 

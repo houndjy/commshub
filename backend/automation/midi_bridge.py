@@ -35,6 +35,21 @@ class MIDIBridge:
         if mido is None:
             self._coremidi_ok = False
             return False
+        # On Windows/Linux or inside a PyInstaller frozen .exe, probe in-process
+        # (subprocess with sys.executable in frozen mode would re-launch CommsHub.exe).
+        if sys.platform != "darwin" or getattr(sys, "frozen", False):
+            try:
+                self._cached_ports = {
+                    "inputs": list(mido.get_input_names()),
+                    "outputs": list(mido.get_output_names()),
+                }
+                self._coremidi_ok = True
+                return True
+            except Exception as exc:
+                logger.warning("MIDI probe failed: %s", exc)
+                self._coremidi_ok = False
+                self._cached_ports = {"inputs": [], "outputs": []}
+                return False
         try:
             proc = subprocess.run(
                 [

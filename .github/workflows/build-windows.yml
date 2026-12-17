@@ -34,6 +34,20 @@ jobs:
         shell: pwsh
         run: .\windows_app\build_windows.ps1
 
+      - name: Smoke Test CommsHub.exe on Real Windows
+        shell: pwsh
+        env:
+          COMMSHUB_HEADLESS_TEST: "1"
+        run: |
+          $p = Start-Process -FilePath "windows_app\dist\CommsHub\CommsHub.exe" -PassThru -Wait
+          if ($p.ExitCode -ne 0) {
+            if (Test-Path "windows_app\dist\CommsHub\data\server.log") {
+              Get-Content "windows_app\dist\CommsHub\data\server.log"
+            }
+            throw "CommsHub.exe smoke test failed with exit code $($p.ExitCode)"
+          }
+          Remove-Item -Recurse -Force "windows_app\dist\CommsHub\data" -ErrorAction SilentlyContinue
+
       - name: Package CommsHub-Windows-x64.zip
         shell: pwsh
         run: Compress-Archive -Path windows_app\dist\CommsHub\* -DestinationPath CommsHub-Windows-x64.zip -Force

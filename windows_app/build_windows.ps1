@@ -44,7 +44,6 @@ $LauncherPy = Join-Path $RootDir "windows_app\launcher.py"
     --add-data "$BackendDir;backend" `
     --collect-data "faster_whisper" `
     --collect-all "sounddevice" `
-    --collect-submodules "webview" `
     --hidden-import "uvicorn.logging" `
     --hidden-import "uvicorn.loops.auto" `
     --hidden-import "uvicorn.protocols.http.auto" `
