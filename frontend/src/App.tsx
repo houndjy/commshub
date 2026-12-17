@@ -44,7 +44,7 @@ import {
 } from './types';
 import { CallModal } from './components/CallModal';
 import { OverlayView } from './views/OverlayView';
-import { ConversationView } from './views/ConversationView';
+import { ConversationView, ConvItem } from './views/ConversationView';
 import { DirectMessageView } from './views/DirectMessageView';
 import { SettingsView } from './views/SettingsView';
 
@@ -97,8 +97,8 @@ export const App: React.FC = () => {
   const [viewerName, setViewerName] = useState<string>(() => {
     const saved = localStorage.getItem('ihub_name');
     if (saved) return saved;
-    if (isLocalHostname) return 'Mac-Operator';
     const ua = navigator.userAgent || '';
+    if (isLocalHostname) return ua.includes('Windows') ? 'Win-Operator' : 'Mac-Operator';
     const prefix = ua.includes('Windows') ? 'Win' : ua.includes('iPad') ? 'iPad' : ua.includes('iPhone') ? 'iPhone' : 'Crew';
     const rand = Math.floor(10 + Math.random() * 89);
     return `${prefix}-${rand}`;
@@ -126,6 +126,7 @@ export const App: React.FC = () => {
   const [toastError, setToastError] = useState<string>('');
   const [dmMessages, setDmMessages] = useState<DirectMessage[]>([]);
   const [unreadDmCount, setUnreadDmCount] = useState<number>(0);
+  const [convItems, setConvItems] = useState<ConvItem[]>([]);
 
   const wsRef = useRef<WebSocket | null>(null);
   const tabRef = useRef<ViewTab>(tab);
@@ -221,6 +222,9 @@ export const App: React.FC = () => {
             }
             setConfig(msg.data.config);
             setStatus(msg.data.status);
+            if (localHost && msg.data.status?.host_os === 'windows' && viewerNameRef.current === 'Mac-Operator') {
+              setViewerName('Win-Operator');
+            }
             setEvents(msg.data.events || []);
             setActionLog(msg.data.action_log || []);
             setViewers(msg.data.status?.viewers || []);
@@ -756,7 +760,7 @@ export const App: React.FC = () => {
               <button
                 className={`btn ${status?.audio.running ? 'success' : ''}`}
                 onClick={toggleAudio}
-                title={`Clear-Com ↔ LAON ${matrixHalf}×${matrixHalf} 메인 오디오 인터페이스 캡처 시작/정지`}
+                title={`인터콤 ${matrixHalf}×${matrixHalf} 메인 오디오 인터페이스 캡처 시작/정지`}
               >
                 <Radio size={14} />
                 {status?.audio.running ? `${matrixHalf}×${matrixHalf} LIVE (${status.audio.active_channels}ch)` : `인터콤 ${matrixHalf}×${matrixHalf}`}
@@ -765,7 +769,7 @@ export const App: React.FC = () => {
               <button
                 className={`btn ${status?.simulator_running ? 'active' : ''}`}
                 onClick={toggleSimulator}
-                title="Clear-Com ↔ LAON 가상 인터콤 트래픽 시뮬레이터 실행"
+                title="가상 인터콤 트래픽 시뮬레이터 실행"
               >
                 {status?.simulator_running ? <Square size={12} /> : <Play size={12} />}
                 {status?.simulator_running ? '시뮬레이션 중지' : '시뮬레이션'}
@@ -788,7 +792,7 @@ export const App: React.FC = () => {
             <span className={`pill ${status?.audio.running || status?.audio.operator_mic_running ? 'tx' : ''}`} style={{ padding: '5px 10px', fontSize: 11 }}>
               <ShieldCheck size={12} />
               {status?.audio.running
-                ? `VIEWER · 8x8 LIVE (${status.audio.active_channels}ch)`
+                ? `VIEWER · ${matrixHalf}×${matrixHalf} LIVE (${status.audio.active_channels}ch)`
                 : status?.audio.operator_mic_running
                   ? 'VIEWER · OP MIC LIVE'
                   : 'CREW VIEWER'}
@@ -933,13 +937,19 @@ export const App: React.FC = () => {
           onRefreshStatus={refreshStatus}
         />
       ) : tab === 'conversation' ? (
-        <ConversationView viewerToken={viewerToken} operatorToken={operatorToken} />
+        <ConversationView
+          viewerToken={viewerToken}
+          operatorToken={operatorToken}
+          items={convItems}
+          onAddItem={(item) => setConvItems((prev) => [...prev.slice(-199), item])}
+        />
       ) : tab === 'dm' ? (
         <DirectMessageView
           viewerName={viewerName}
           viewers={viewers}
           messages={dmMessages}
           isLocalHost={isLocalHost}
+          hostLabel={status?.host_label || (status?.host_os === 'windows' ? 'Windows' : 'Mac')}
           dmIsol={status?.dm_isol || null}
           opMicMeter={meters['ch_op_mic']}
           onSendDM={sendDM}
@@ -1279,7 +1289,7 @@ export const App: React.FC = () => {
           >
             <h3><Lock size={16} color="#f59e0b" /> 오퍼레이터 잠금 해제</h3>
             <div style={{ fontSize: 12, color: 'var(--text-2)' }}>
-              원격에서 Mac 서버의 오디오·설정을 제어하려면 오퍼레이터 비밀번호를 입력하세요. (Mac 설정 탭에서 변경 가능)
+              원격에서 {status?.host_label || '호스트'} 서버의 오디오·설정을 제어하려면 오퍼레이터 비밀번호를 입력하세요. (호스트 설정 탭에서 변경 가능)
             </div>
             <div className="field">
               <label>비밀번호</label>

@@ -27,7 +27,7 @@ class GlossaryEngine:
                     seen.add(key.lower())
                     terms.append(key)
         if not terms:
-            return "Clear-Com, LAON, DiGiCo, QLab, FOH, IFB, Standby, Cue, Camera, Tally."
+            return "Intercom, DiGiCo, QLab, FOH, IFB, Standby, Cue, Camera, Tally."
         return "Broadcast intercom terms: " + ", ".join(terms[:60])
 
     @staticmethod

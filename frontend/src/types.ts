@@ -206,6 +206,9 @@ export interface CueStatus {
 }
 
 export interface SystemStatus {
+  host_os?: 'macos' | 'windows' | 'linux';
+  host_label?: string;
+  local_ai_engine?: 'mlx' | 'faster-whisper' | string;
   lan_ip: string;
   lan_url: string;
   mdns_url: string | null;

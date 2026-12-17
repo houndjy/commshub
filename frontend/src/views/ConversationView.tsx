@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowLeftRight, Send } from 'lucide-react';
 
-interface ConvItem {
+export interface ConvItem {
   id: string;
   side: 'left' | 'right';
   original: string;
@@ -13,20 +13,23 @@ interface ConvItem {
 interface Props {
   viewerToken?: string;
   operatorToken?: string;
+  items: ConvItem[];
+  onAddItem: (item: ConvItem) => void;
 }
 
-export const ConversationView: React.FC<Props> = ({ viewerToken = '', operatorToken = '' }) => {
+export const ConversationView: React.FC<Props> = ({ viewerToken = '', operatorToken = '', items, onAddItem }) => {
   const [leftLang, setLeftLang] = useState('en');
   const [rightLang, setRightLang] = useState('ko');
   const [leftInput, setLeftInput] = useState('');
   const [rightInput, setRightInput] = useState('');
-  const [items, setItems] = useState<ConvItem[]>([]);
   const [busy, setBusy] = useState(false);
+  const [errMsg, setErrMsg] = useState('');
 
   const sendLine = async (side: 'left' | 'right') => {
     const text = (side === 'left' ? leftInput : rightInput).trim();
     if (!text || busy) return;
     setBusy(true);
+    setErrMsg('');
     try {
       const src = side === 'left' ? leftLang : rightLang;
       const tgt = side === 'left' ? rightLang : leftLang;
@@ -38,20 +41,24 @@ export const ConversationView: React.FC<Props> = ({ viewerToken = '', operatorTo
         headers,
         body: JSON.stringify({ text, source_lang: src, target_lang: tgt, speaker: side }),
       });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        setErrMsg(err.detail || `번역 요청 실패 (${res.status})`);
+        return;
+      }
       const data = await res.json();
-      setItems((prev) => [
-        ...prev,
-        {
-          id: `${Date.now()}`,
-          side,
-          original: data.original || text,
-          translated: data.translated || '',
-          engine: data.engine || '',
-          ts: new Date().toLocaleTimeString(),
-        },
-      ]);
+      onAddItem({
+        id: `${Date.now()}`,
+        side,
+        original: data.original || text,
+        translated: data.translated || '',
+        engine: data.engine || '',
+        ts: new Date().toLocaleTimeString(),
+      });
       if (side === 'left') setLeftInput('');
       else setRightInput('');
+    } catch {
+      setErrMsg('서버와 통신할 수 없습니다.');
     } finally {
       setBusy(false);
     }
@@ -64,6 +71,7 @@ export const ConversationView: React.FC<Props> = ({ viewerToken = '', operatorTo
           <ArrowLeftRight size={16} color="#38bdf8" />
           <strong style={{ fontSize: 13 }}>Overseas ↔ Domestic 양방향 통역</strong>
           <span style={{ fontSize: 11, color: 'var(--text-2)' }}>해외 제작팀 ↔ 국내 제작팀 즉석 분할 통역 화면</span>
+          {errMsg && <span className="pill" style={{ background: 'rgba(239,68,68,0.2)', color: '#fca5a5' }}>{errMsg}</span>}
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <select className="select" value={leftLang} onChange={(e) => setLeftLang(e.target.value)}>

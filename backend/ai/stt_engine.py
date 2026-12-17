@@ -259,9 +259,30 @@ class LocalFasterWhisperSTT:
                 except Exception:
                     device = "cpu"
                     compute_type = "int8"
+        if device == "cuda":
+            try:
+                model = WhisperModel(mapped, device="cuda", compute_type=compute_type)
+                # Probe actual CUDA/cuBLAS execution with 0.5s silence (catches missing cublas64_12.dll immediately)
+                segs, _ = model.transcribe(np.zeros(8000, dtype=np.float32), beam_size=1, vad_filter=False)
+                for _ in segs:
+                    break
+                self._model = model
+                self.loaded_model = mapped
+                self._device = f"cuda:{compute_type}"
+                logger.info("faster-whisper loaded on CUDA (%s, %s)", mapped, compute_type)
+                return
+            except Exception as cuda_exc:
+                logger.warning(
+                    "faster-whisper CUDA unavailable (%s); falling back to CPU int8",
+                    cuda_exc,
+                )
+                device = "cpu"
+                compute_type = "int8"
+
         self._model = WhisperModel(mapped, device=device, compute_type=compute_type)
         self.loaded_model = mapped
         self._device = f"{device}:{compute_type}"
+        logger.info("faster-whisper loaded on %s (%s)", self._device, mapped)
 
     def preload(self, model_name: str) -> dict:
         with self._lock:
@@ -313,9 +334,26 @@ class LocalFasterWhisperSTT:
                 if initial_prompt:
                     kwargs["initial_prompt"] = initial_prompt
 
-                segments, info = self._model.transcribe(pcm.astype(np.float32, copy=False), **kwargs)
+                try:
+                    segments, info = self._model.transcribe(pcm.astype(np.float32, copy=False), **kwargs)
+                    seg_list = list(segments)
+                except Exception as run_exc:
+                    err_low = str(run_exc).lower()
+                    if self._device.startswith("cuda") and any(k in err_low for k in ("cublas", "cudnn", "cuda")):
+                        logger.warning("CUDA runtime error during transcribe (%s); switching to CPU int8", run_exc)
+                        from faster_whisper import WhisperModel
+
+                        mapped = _map_faster_whisper_model(model_name)
+                        self._model = WhisperModel(mapped, device="cpu", compute_type="int8")
+                        self.loaded_model = mapped
+                        self._device = "cpu:int8"
+                        segments, info = self._model.transcribe(pcm.astype(np.float32, copy=False), **kwargs)
+                        seg_list = list(segments)
+                    else:
+                        raise
+
                 kept: list[str] = []
-                for seg in segments:
+                for seg in seg_list:
                     if getattr(seg, "no_speech_prob", 0.0) > 0.55 or getattr(seg, "compression_ratio", 1.0) > 2.1:
                         continue
                     if getattr(seg, "avg_logprob", 0.0) < -1.0:

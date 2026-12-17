@@ -14,12 +14,12 @@ from models import AppConfig, new_id
 
 SIM_SCENARIO = [
     ("ch_rx_1", "en", "Standby Camera 2 and VTR Playback, Cue 14 coming up in ten seconds.", "카메라 2와 VTR 플레이백 스탠바이, 큐 14 10초 뒤 들어갑니다."),
-    ("ch_tx_1", "ko", "네, 카메라 2 스탠바이 완료. 라온 4번 채널 확인했습니다.", "Copy, Camera 2 standing by. Confirmed on LAON channel 4."),
-    ("ch_rx_3", "en", "FOH check on Clear-Com, can we bring up the host lapel mic plus 3 dB on DiGiCo?", "FOH Clear-Com 체크, DiGiCo에서 진행자 핀마이크 3dB 올려줄 수 있나요?"),
+    ("ch_tx_1", "ko", "네, 카메라 2 스탠바이 완료. 하우스 4번 채널 확인했습니다.", "Copy, Camera 2 standing by. Confirmed on House channel 4."),
+    ("ch_rx_3", "en", "FOH check on Remote RX, can we bring up the host lapel mic plus 3 dB on DiGiCo?", "FOH 리모트 체크, DiGiCo에서 진행자 핀마이크 3dB 올려줄 수 있나요?"),
     ("ch_tx_3", "ko", "네, DiGiCo 호스트 마이크 3dB 올렸습니다. IFB 레벨 정상입니다.", "Copy, host mic up 3 dB on DiGiCo. IFB level looks good."),
     ("ch_rx_1", "en", "Ready Camera 2... and GO! Take Camera 2, roll QLab video.", "카메라 2 레디... 고! 카메라 2 테이크, QLab 영상 롤."),
     ("ch_rx_4", "en", "Camera 2 is live on PGM, lower third graphics ready on preview.", "카메라 2 PGM 송출 중, 프리뷰에 하단 자막(Lower Third) 준비 완료."),
-    ("ch_tx_2", "ko", "국내 TD 확인. 클리어컴 리턴 음질 깨끗합니다. 다음 큐 15 스탠바이 할게요.", "Local TD copy. Clear-Com return audio is clean. Standing by for Cue 15."),
+    ("ch_tx_2", "ko", "하우스 TD 확인. 리모트 리턴 음질 깨끗합니다. 다음 큐 15 스탠바이 할게요.", "House TD copy. Remote return audio is clean. Standing by for Cue 15."),
     ("ch_rx_5", "en", "Lighting desk Standby blackout cue 18, wait for Stage Manager.", "조명 콘솔 암전 큐 18 스탠바이, 무대감독 신호 대기하세요."),
     ("ch_rx_6", "en", "Stage clear! Talent is on mark, ready for intro.", "무대 클리어! 출연자 위치 완료, 인트로 준비됐습니다."),
     ("ch_rx_1", "en", "Standby audio, standby lighting... GO Cue 18!", "오디오 스탠바이, 조명 스탠바이... 큐 18 고!"),

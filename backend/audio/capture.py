@@ -367,6 +367,14 @@ class AudioCaptureManager:
 
         ch = next((c for c in cfg.channels if c.id == OPERATOR_MIC_CHANNEL_ID), None)
         if ch is None or not ch.enabled or ch.muted:
+            with self._lock:
+                st = self._dsp.get(OPERATOR_MIC_CHANNEL_ID)
+                if st is not None:
+                    st.is_speaking = False
+                    st.speech_chunks = []
+                    st.voiced_frame_count = 0
+                    st.consecutive_voice_frames = 0
+            self._push_reset_meters([OPERATOR_MIC_CHANNEL_ID])
             return
 
         phys_idx = min(max(0, cfg.audio.operator_mic_input_channel - 1), indata.shape[1] - 1)

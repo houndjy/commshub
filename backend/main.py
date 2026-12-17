@@ -46,6 +46,25 @@ else:
     FRONTEND_DIST = ROOT_DIR / "frontend" / "dist"
 
 
+def _default_host_operator_name() -> str:
+    if sys.platform == "win32":
+        return "Win-Operator"
+    if sys.platform == "darwin":
+        return "Mac-Operator"
+    return "Host-Operator"
+
+
+def _host_os_info() -> dict[str, str]:
+    if sys.platform == "darwin":
+        os_key, label = "macos", "Mac"
+    elif sys.platform == "win32":
+        os_key, label = "windows", "Windows"
+    else:
+        os_key, label = "linux", "Linux"
+    local_engine = "mlx" if (sys.platform == "darwin" and platform.machine() == "arm64") else "faster-whisper"
+    return {"host_os": os_key, "host_label": label, "local_ai_engine": local_engine}
+
+
 def current_timecode() -> str:
     now = datetime.now()
     frame = int((now.microsecond / 1_000_000.0) * 30)
@@ -393,7 +412,7 @@ class IntercomHubRuntime:
             "id": new_id("dm"),
             "timestamp_ms": int(time.time() * 1000),
             "timecode": current_timecode(),
-            "sender": isol.get("sender") or "Mac-Operator",
+            "sender": isol.get("sender") or _default_host_operator_name(),
             "recipient": isol.get("recipient") or "",
             "text": corrected,
             "translated": translated,
@@ -707,7 +726,11 @@ class IntercomHubRuntime:
         tunnel_st = self.tunnel.status()
         if not include_network_urls:
             tunnel_st = {**tunnel_st, "public_url": None}
+        host_info = _host_os_info()
         return {
+            "host_os": host_info["host_os"],
+            "host_label": host_info["host_label"],
+            "local_ai_engine": host_info["local_ai_engine"],
             "lan_ip": ip if include_network_urls else "",
             "lan_url": f"http://{ip}:{cfg.control.server_port}" if include_network_urls else "",
             "mdns_url": (f"http://{self.mdns.hostname}:{cfg.control.server_port}" if self.mdns.active else None) if include_network_urls else None,
@@ -795,7 +818,7 @@ class DirectMessageRequest(BaseModel):
 
 
 class DMIsolRequest(BaseModel):
-    sender: str = "Mac-Operator"
+    sender: str = ""
     recipient: str
     target_lang: str = ""
 
@@ -958,6 +981,9 @@ async def api_expand_channels(count: int):
     cfg.channels = op_chs + intercom_chs
     cfg.audio.max_channels = target
     runtime.cfg_mgr.save(cfg)
+    if runtime.audio.status().get("running"):
+        runtime.audio.start()
+        await runtime.broadcast_status()
     await runtime.ws_mgr.broadcast_config(cfg.model_dump(), runtime.sanitize_config(cfg))
     return {"channels": len(cfg.channels), "intercom_channels": len(intercom_chs)}
 
@@ -1002,6 +1028,10 @@ async def api_op_mic_start():
 
 @app.post("/api/audio/operator-mic/stop", dependencies=[Depends(require_operator)])
 async def api_op_mic_stop():
+    if runtime.dm_isol is not None:
+        runtime._last_dm_isol = dict(runtime.dm_isol)
+        runtime._dm_isol_stopped_ms = int(time.time() * 1000)
+        runtime.dm_isol = None
     runtime.audio.stop_operator_mic()
     await runtime.broadcast_status()
     return runtime.audio.status()
@@ -1009,6 +1039,10 @@ async def api_op_mic_stop():
 
 @app.post("/api/simulator/start", dependencies=[Depends(require_operator)])
 async def api_sim_start():
+    if runtime.dm_isol is not None:
+        runtime._last_dm_isol = dict(runtime.dm_isol)
+        runtime._dm_isol_stopped_ms = int(time.time() * 1000)
+        runtime.dm_isol = None
     runtime.audio.stop_all()
     runtime.simulator.start()
     await runtime.broadcast_status()
@@ -1169,7 +1203,7 @@ async def api_dm_isol_start(req: DMIsolRequest):
             raise HTTPException(status_code=500, detail=st.get("operator_mic_error") or "OP 마이크 시작 실패")
         auto_started = True
     runtime.dm_isol = {
-        "sender": req.sender.strip() or "Mac-Operator",
+        "sender": req.sender.strip() or _default_host_operator_name(),
         "recipient": req.recipient.strip(),
         "target_lang": req.target_lang,
         "auto_started_mic": auto_started,

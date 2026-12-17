@@ -7,6 +7,7 @@ interface Props {
   viewers: ViewerInfo[];
   messages: DirectMessage[];
   isLocalHost: boolean;
+  hostLabel?: string;
   dmIsol: { sender: string; recipient: string; target_lang: string } | null;
   opMicMeter?: MeterInfo;
   onSendDM: (recipient: string, text: string, targetLang: string) => Promise<void>;
@@ -19,6 +20,7 @@ export const DirectMessageView: React.FC<Props> = ({
   viewers,
   messages,
   isLocalHost,
+  hostLabel = '호스트',
   dmIsol,
   opMicMeter,
   onSendDM,
@@ -74,9 +76,16 @@ export const DirectMessageView: React.FC<Props> = ({
     isLocalHostRef.current = isLocalHost;
   }, [dmIsol, isLocalHost]);
 
-  // Safety guard: release ISOL ONLY when truly unmounting (leaving 1:1 tab), never on state toggle
+  // Safety guard: release ISOL when leaving 1:1 tab OR closing/reloading browser window
   useEffect(() => {
+    const handleUnload = () => {
+      if (isLocalHostRef.current && dmIsolRef.current) {
+        fetch('/api/dm/isol/stop', { method: 'POST', keepalive: true }).catch(() => {});
+      }
+    };
+    window.addEventListener('beforeunload', handleUnload);
     return () => {
+      window.removeEventListener('beforeunload', handleUnload);
       if (isLocalHostRef.current && dmIsolRef.current) {
         onStopIsol().catch(() => {});
       }
@@ -208,12 +217,12 @@ export const DirectMessageView: React.FC<Props> = ({
                 type="button"
                 className={`btn sm ${isIsolActiveForPeer ? 'danger' : ''}`}
                 onClick={handleToggleIsol}
-                title="Mac 오퍼레이터 전용 ISOL MIC — 켜면 메인 타임라인으로 나가지 않고 이 1:1 상대에게만 음성 전사·번역 전송"
+                title={`${hostLabel} 호스트 오퍼레이터 전용 ISOL MIC — 켜면 메인 타임라인으로 나가지 않고 이 1:1 상대에게만 음성 전사·번역 전송`}
               >
                 {isIsolActiveForPeer ? <Mic size={13} /> : <MicOff size={13} />}
                 {isIsolActiveForPeer
                   ? `● ISOL ON (→ ${selectedPeer}${opMicMeter?.speaking ? ' · TALK' : ''})`
-                  : 'ISOL MIC (Mac 전용)'}
+                  : `ISOL MIC (${hostLabel} 전용)`}
               </button>
             )}
 

@@ -54,22 +54,27 @@ export const SettingsView: React.FC<Props> = ({ config, status, operatorToken, o
   }, [config]);
 
   useEffect(() => {
-    fetch('/api/audio/devices')
-      .then((r) => r.json())
+    fetch('/api/audio/devices', { headers: authHeaders() })
+      .then((r) => (r.ok ? r.json() : { devices: [] }))
       .then((d) => setDevices(d.devices || []))
       .catch(() => {});
-  }, []);
+  }, [operatorToken]);
 
   const flash = (msg: string) => {
     setNotice(msg);
     setTimeout(() => setNotice(''), 3500);
   };
 
+  const isWindows = status?.host_os === 'windows';
+  const isMac = !isWindows && (status?.host_os ?? 'macos') === 'macos';
+  const isMlx = status?.local_ai_engine ? status.local_ai_engine === 'mlx' : isMac;
+  const hostLabel = status?.host_label || (isWindows ? 'Windows' : 'Mac');
+
   const handleSave = async () => {
     setSaving(true);
     try {
       await onSaveConfig(draft);
-      flash('설정이 저장되었고 연결된 모든 Mac/Windows 클라이언트에 즉시 반영되었습니다.');
+      flash('설정이 저장되었고 연결된 모든 클라이언트에 즉시 반영되었습니다.');
     } catch (err) {
       flash(err instanceof Error ? err.message : '설정 저장 실패 (오퍼레이터 권한을 확인하세요)');
     } finally {
@@ -87,7 +92,11 @@ export const SettingsView: React.FC<Props> = ({ config, status, operatorToken, o
       flash('권한이 없거나 모델 로드 요청에 실패했습니다.');
       return;
     }
-    flash('M4 내장 AI 모델(mlx-whisper + mlx-lm) 백그라운드 로드/다운로드를 시작했습니다.');
+    flash(
+      isMlx
+        ? 'Apple Silicon 로컬 AI 모델(mlx-whisper + mlx-lm) 백그라운드 로드를 시작했습니다.'
+        : '로컬 AI 모델(faster-whisper + Ollama) 백그라운드 로드 및 연결 확인을 시작했습니다.'
+    );
     setTimeout(onRefreshStatus, 1500);
   };
 
@@ -213,7 +222,7 @@ export const SettingsView: React.FC<Props> = ({ config, status, operatorToken, o
         <div>
           <h2 style={{ fontSize: 18 }}>CommsHub 시스템 설정 — Live Intercom AI & Show Control</h2>
           <div style={{ fontSize: 12, color: 'var(--text-2)', marginTop: 3 }}>
-            Mac 메인 서버 설정 (저장 시 Windows/iPad/외부 웹 뷰어 전체에 실시간 동기화)
+            {hostLabel} 메인 서버 설정 (저장 시 연결된 모든 LAN·모바일·외부 웹 뷰어에 실시간 동기화)
           </div>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -224,9 +233,12 @@ export const SettingsView: React.FC<Props> = ({ config, status, operatorToken, o
         </div>
       </div>
 
-      {/* 1. Built-in M4 48GB AI + Online Hybrid */}
+      {/* 1. Local On-Device AI + Online Hybrid */}
       <div className="settings-card">
-        <h3><Cpu size={16} color="#38bdf8" /> 내장 AI 엔진 (M4 Apple Silicon 48GB) & 온라인 하이브리드</h3>
+        <h3>
+          <Cpu size={16} color="#38bdf8" />{' '}
+          {isMlx ? '내장 AI 엔진 (Apple Silicon MLX) & 온라인 하이브리드' : '내장 AI 엔진 (faster-whisper + Ollama) & 온라인 하이브리드'}
+        </h3>
         <div className="grid-3">
           <div className="field">
             <label>AI 라우팅 모드</label>
@@ -235,32 +247,42 @@ export const SettingsView: React.FC<Props> = ({ config, status, operatorToken, o
               value={draft.ai.routing_mode}
               onChange={(e) => setDraft({ ...draft, ai: { ...draft.ai, routing_mode: e.target.value as RoutingMode } })}
             >
-              <option value="local_only">내장 M4 로컬 전용 (API 키 불필요 / 100% 오프라인)</option>
-              <option value="online_first">온라인 우선 → 장애 시 M4 로컬 자동 폴백</option>
-              <option value="local_first">내장 M4 로컬 우선</option>
+              <option value="local_only">로컬 전용 (API 키 불필요 / 100% 오프라인)</option>
+              <option value="online_first">온라인 우선 → 장애 시 로컬 자동 폴백</option>
+              <option value="local_first">로컬 우선 → 미준비/장애 시 온라인 폴백</option>
             </select>
           </div>
           <div className="field">
-            <label>내장 STT 모델 (mlx-whisper)</label>
+            <label>{isMlx ? '내장 STT 모델 (mlx-whisper)' : '내장 STT 모델 (faster-whisper CUDA/CPU)'}</label>
             <select
               className="select"
               value={draft.ai.local_stt_model}
               onChange={(e) => setDraft({ ...draft, ai: { ...draft.ai, local_stt_model: e.target.value } })}
             >
-              <option value="mlx-community/whisper-large-v3-turbo">whisper-large-v3-turbo (M4 48GB 권장 · 초고속/고정확)</option>
-              <option value="mlx-community/whisper-medium-mlx">whisper-medium-mlx (경량)</option>
-              <option value="mlx-community/whisper-small-mlx">whisper-small-mlx (초경량)</option>
+              <option value="mlx-community/whisper-large-v3-turbo">
+                {isMlx ? 'whisper-large-v3-turbo (권장 · 초고속/고정확)' : 'large-v3-turbo (GPU 권장 · 초고속/고정확)'}
+              </option>
+              <option value="mlx-community/whisper-medium-mlx">
+                {isMlx ? 'whisper-medium-mlx (경량)' : 'medium (중간 · CPU/저사양 GPU)'}
+              </option>
+              <option value="mlx-community/whisper-small-mlx">
+                {isMlx ? 'whisper-small-mlx (초경량)' : 'small (초경량 · CPU 전용 권장)'}
+              </option>
             </select>
           </div>
           <div className="field">
-            <label>내장 번역 모델 (mlx-lm)</label>
+            <label>{isMlx ? '내장 번역 모델 (mlx-lm)' : '내장 번역 모델 (로컬 Ollama)'}</label>
             <select
               className="select"
               value={draft.ai.local_llm_model}
               onChange={(e) => setDraft({ ...draft, ai: { ...draft.ai, local_llm_model: e.target.value } })}
             >
-              <option value="mlx-community/Qwen2.5-3B-Instruct-4bit">Qwen2.5-3B-Instruct 4bit (~2GB · 초저지연 권장)</option>
-              <option value="mlx-community/Qwen2.5-7B-Instruct-4bit">Qwen2.5-7B-Instruct 4bit (~4.5GB · 고정밀 번역)</option>
+              <option value="mlx-community/Qwen2.5-3B-Instruct-4bit">
+                {isMlx ? 'Qwen2.5-3B-Instruct 4bit (~2GB · 초저지연 권장)' : 'qwen2.5:3b (Ollama · 초저지연 권장)'}
+              </option>
+              <option value="mlx-community/Qwen2.5-7B-Instruct-4bit">
+                {isMlx ? 'Qwen2.5-7B-Instruct 4bit (~4.5GB · 고정밀 번역)' : 'qwen2.5:7b (Ollama · 고정밀 번역)'}
+              </option>
             </select>
           </div>
         </div>
@@ -275,14 +297,25 @@ export const SettingsView: React.FC<Props> = ({ config, status, operatorToken, o
             </span>
             {status?.ai.mlx_queue && (
               <span style={{ fontFamily: 'var(--mono)', color: 'var(--text-2)' }}>
-                GPU 큐: {status.ai.mlx_queue.active_task} (대기 {status.ai.mlx_queue.queued} · 스킵 Draft {status.ai.mlx_queue.dropped_drafts})
+                AI 큐: {status.ai.mlx_queue.active_task} (대기 {status.ai.mlx_queue.queued} · 스킵 Draft {status.ai.mlx_queue.dropped_drafts})
               </span>
             )}
           </div>
           <button className="btn success" onClick={handlePreloadAI} disabled={isAiLoading}>
-            <Download size={14} /> {isAiLoading ? '모델 로드 중...' : 'M4 내장 AI 모델 로드 / 최초 다운로드'}
+            <Download size={14} />{' '}
+            {isAiLoading
+              ? '모델 로드 중...'
+              : isMlx
+                ? '로컬 AI 모델 로드 / 최초 다운로드'
+                : '로컬 AI 모델 로드 / Ollama 연결 확인'}
           </button>
         </div>
+        {(status?.ai.local_stt.error || status?.ai.local_translator.error) && (
+          <div style={{ fontSize: 11, color: '#fca5a5', background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.35)', borderRadius: 6, padding: '6px 10px', fontFamily: 'var(--mono)' }}>
+            {status?.ai.local_stt.error && <div>STT: {status.ai.local_stt.error}</div>}
+            {status?.ai.local_translator.error && <div>번역: {status.ai.local_translator.error}</div>}
+          </div>
+        )}
 
         <div className="grid-2">
           <div className="field">
@@ -292,7 +325,7 @@ export const SettingsView: React.FC<Props> = ({ config, status, operatorToken, o
               value={draft.ai.cloud_stt_provider}
               onChange={(e) => setDraft({ ...draft, ai: { ...draft.ai, cloud_stt_provider: e.target.value as AppConfig['ai']['cloud_stt_provider'] } })}
             >
-              <option value="none">사용 안 함 (M4 내장 사용)</option>
+              <option value="none">사용 안 함 (로컬 내장 사용)</option>
               <option value="deepgram">Deepgram Nova-3</option>
               <option value="openai">OpenAI gpt-4o-mini-transcribe</option>
               <option value="gemini">Google Gemini 2.5 Flash</option>
@@ -305,7 +338,7 @@ export const SettingsView: React.FC<Props> = ({ config, status, operatorToken, o
               value={draft.ai.cloud_translator_provider}
               onChange={(e) => setDraft({ ...draft, ai: { ...draft.ai, cloud_translator_provider: e.target.value as AppConfig['ai']['cloud_translator_provider'] } })}
             >
-              <option value="none">사용 안 함 (M4 내장 사용)</option>
+              <option value="none">사용 안 함 (로컬 내장 사용)</option>
               <option value="gemini">Google Gemini 2.5 Flash</option>
               <option value="openai">OpenAI GPT-4o-mini</option>
               <option value="deepl">DeepL API</option>
@@ -371,7 +404,7 @@ export const SettingsView: React.FC<Props> = ({ config, status, operatorToken, o
                 });
               }}
             >
-              <option value="">Mac 기본 내장 마이크</option>
+              <option value="">{hostLabel} 기본 내장/시스템 마이크</option>
               {devices.map((d) => (
                 <option key={d.index} value={d.index}>
                   [{d.index}] {d.name} ({d.max_input_channels}ch)
@@ -793,7 +826,10 @@ export const SettingsView: React.FC<Props> = ({ config, status, operatorToken, o
       {/* 5. OSC & MIDI Hardware Targets */}
       <div className="settings-card">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-          <h3><Radio size={16} color="#ec4899" /> 양방향 OSC (DiGiCo / QLab / Companion) & CoreMIDI</h3>
+          <h3>
+            <Radio size={16} color="#ec4899" />{' '}
+            {isMac ? '양방향 OSC (DiGiCo / QLab / Companion) & CoreMIDI' : '양방향 OSC (DiGiCo / QLab / Companion) & Windows MIDI'}
+          </h3>
           <div style={{ display: 'flex', gap: 6 }}>
             <button className="btn sm" onClick={addOSC}><Plus size={12} /> OSC 타겟 추가</button>
             <button className="btn sm" onClick={addMIDI}><Plus size={12} /> MIDI 타겟 추가</button>
@@ -845,7 +881,12 @@ export const SettingsView: React.FC<Props> = ({ config, status, operatorToken, o
         </div>
 
         <div style={{ marginTop: 10, fontSize: 12, color: 'var(--text-2)' }}>
-          감지된 CoreMIDI 출력 포트: {status?.midi_ports.outputs.length ? status.midi_ports.outputs.join(', ') : '없음 (macOS Audio MIDI Setup에서 IAC Driver 활성화 가능)'}
+          감지된 {isMac ? 'CoreMIDI' : 'MIDI'} 출력 포트:{' '}
+          {status?.midi_ports.outputs.length
+            ? status.midi_ports.outputs.join(', ')
+            : isMac
+              ? '없음 (macOS Audio MIDI Setup에서 IAC Driver 활성화 가능)'
+              : '없음 (loopMIDI 가상 포트 또는 USB MIDI 장치 연결 가능)'}
         </div>
         <div style={{ overflowX: 'auto' }}>
         <table className="data-table">
