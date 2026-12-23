@@ -4,6 +4,7 @@ import asyncio
 import logging
 import os
 import platform
+import re
 import sys
 import threading
 import time
@@ -27,6 +28,112 @@ LANG_NAMES = {
     "pt": "Portuguese",
 }
 
+_THINK_TAG_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
+_THINK_UNCLOSED_RE = re.compile(r"<think>.*$", re.DOTALL | re.IGNORECASE)
+_GEMMA4_THOUGHT_RE = re.compile(r"<\|channel>thought.*?<channel\|>", re.DOTALL | re.IGNORECASE)
+_GEMMA4_THOUGHT_UNCLOSED_RE = re.compile(r"<\|channel>thought.*$", re.DOTALL | re.IGNORECASE)
+
+
+def _is_translategemma(model_name: str) -> bool:
+    return "translategemma" in (model_name or "").lower()
+
+
+def _is_thinking_model(model_name: str) -> bool:
+    low = (model_name or "").lower()
+    return any(key in low for key in ("qwen3", "gemma-4", "gemma4"))
+
+
+def _detect_source_lang(text: str, target_lang: str = "en") -> str:
+    if re.search(r"[\uac00-\ud7a3\u3130-\u318f]", text):
+        return "ko"
+    if re.search(r"[\u3040-\u30ff]", text):
+        return "ja"
+    if re.search(r"[\u4e00-\u9fff]", text):
+        return "zh"
+    return "en" if target_lang != "en" else "ko"
+
+
+def _strip_thinking_output(raw: str) -> str:
+    cleaned = raw or ""
+    cleaned = _THINK_TAG_RE.sub("", cleaned)
+    cleaned = _THINK_UNCLOSED_RE.sub("", cleaned)
+    cleaned = _GEMMA4_THOUGHT_RE.sub("", cleaned)
+    cleaned = _GEMMA4_THOUGHT_UNCLOSED_RE.sub("", cleaned)
+    return cleaned.strip().strip('"').strip()
+
+
+def _build_mlx_prompt(
+    tokenizer,
+    text: str,
+    target_lang: str,
+    model_name: str,
+    glossary_hint: str = "",
+    source_lang: str = "",
+) -> str:
+    lang_label = LANG_NAMES.get(target_lang, target_lang)
+
+    if _is_translategemma(model_name):
+        src = (source_lang or "").strip().lower() or _detect_source_lang(text, target_lang)
+        if hasattr(tokenizer, "apply_chat_template"):
+            tg_messages = [
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "text",
+                            "source_lang_code": src,
+                            "target_lang_code": target_lang,
+                            "text": text,
+                        }
+                    ],
+                }
+            ]
+            try:
+                return tokenizer.apply_chat_template(
+                    tg_messages, tokenize=False, add_generation_prompt=True
+                )
+            except Exception:
+                # Fallback if a community tokenizer uses standard text-only user content
+                fallback_messages = [
+                    {
+                        "role": "user",
+                        "content": f"Translate from {LANG_NAMES.get(src, src)} to {lang_label}:\n{text}",
+                    }
+                ]
+                return tokenizer.apply_chat_template(
+                    fallback_messages, tokenize=False, add_generation_prompt=True
+                )
+        return f"Translate from {LANG_NAMES.get(src, src)} to {lang_label}:\n{text}\n"
+
+    sys_prompt = (
+        f"You are a real-time live broadcast intercom translator. "
+        f"Translate the user's intercom line concisely and naturally into {lang_label}. "
+        f"Keep technical broadcast terms (Clear-Com, LAON, FOH, IFB, Cue, Standby, Cam, DiGiCo, QLab) accurate. "
+        f"Output ONLY the translated text without quotes or commentary."
+    )
+    if glossary_hint:
+        sys_prompt += f" Key terms: {glossary_hint}"
+
+    messages = [
+        {"role": "system", "content": sys_prompt},
+        {"role": "user", "content": text},
+    ]
+    if hasattr(tokenizer, "apply_chat_template"):
+        if _is_thinking_model(model_name):
+            try:
+                return tokenizer.apply_chat_template(
+                    messages,
+                    tokenize=False,
+                    add_generation_prompt=True,
+                    enable_thinking=False,
+                )
+            except TypeError:
+                pass
+        return tokenizer.apply_chat_template(
+            messages, tokenize=False, add_generation_prompt=True
+        )
+    return f"{sys_prompt}\n\nInput: {text}\nTranslation:"
+
 
 @dataclass
 class TranslationResult:
@@ -37,7 +144,7 @@ class TranslationResult:
 
 
 class LocalMLXTranslator:
-    """Built-in Apple Silicon (M4 48GB) on-device broadcast translator via mlx-lm."""
+    """Built-in Apple Silicon on-device broadcast translator via mlx-lm."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -93,6 +200,7 @@ class LocalMLXTranslator:
         target_lang: str,
         model_name: str,
         glossary_hint: str = "",
+        source_lang: str = "",
     ) -> TranslationResult:
         t0 = time.perf_counter()
         with self._lock:
@@ -106,26 +214,14 @@ class LocalMLXTranslator:
 
             from mlx_lm import generate
 
-            lang_label = LANG_NAMES.get(target_lang, target_lang)
-            sys_prompt = (
-                f"You are a real-time live broadcast intercom translator. "
-                f"Translate the user's intercom line concisely and naturally into {lang_label}. "
-                f"Keep technical broadcast terms (Clear-Com, LAON, FOH, IFB, Cue, Standby, Cam, DiGiCo, QLab) accurate. "
-                f"Output ONLY the translated text without quotes or commentary."
+            prompt = _build_mlx_prompt(
+                self._tokenizer,
+                text=text,
+                target_lang=target_lang,
+                model_name=model_name,
+                glossary_hint=glossary_hint,
+                source_lang=source_lang,
             )
-            if glossary_hint:
-                sys_prompt += f" Key terms: {glossary_hint}"
-
-            messages = [
-                {"role": "system", "content": sys_prompt},
-                {"role": "user", "content": text},
-            ]
-            if hasattr(self._tokenizer, "apply_chat_template"):
-                prompt = self._tokenizer.apply_chat_template(
-                    messages, tokenize=False, add_generation_prompt=True
-                )
-            else:
-                prompt = f"{sys_prompt}\n\nInput: {text}\nTranslation:"
 
             out = generate(
                 self._model,
@@ -134,7 +230,7 @@ class LocalMLXTranslator:
                 max_tokens=160,
                 verbose=False,
             )
-            cleaned = out.strip().strip('"').strip()
+            cleaned = _strip_thinking_output(out)
             ms = int((time.perf_counter() - t0) * 1000)
             return TranslationResult(text=cleaned, engine="local:mlx-lm", latency_ms=ms)
 
@@ -152,16 +248,45 @@ def _map_ollama_model(model_name: str) -> str:
     override = os.environ.get("COMMSHUB_OLLAMA_MODEL", "").strip()
     if override:
         return override
-    low = (model_name or "").lower()
-    if "7b" in low:
-        return "qwen2.5:7b"
-    if "3b" in low:
-        return "qwen2.5:3b"
-    if "1.5b" in low:
-        return "qwen2.5:1.5b"
     if "/" not in (model_name or "") and ":" in (model_name or ""):
         return model_name
-    return "qwen2.5:3b"
+    low = (model_name or "").lower()
+    if "translategemma" in low:
+        if "27b" in low:
+            return "translategemma:27b"
+        if "12b" in low:
+            return "translategemma:12b"
+        return "translategemma:4b"
+    if "gemma-4" in low or "gemma4" in low:
+        if "31b" in low:
+            return "gemma4:31b"
+        if "26b" in low:
+            return "gemma4:26b"
+        if "12b" in low:
+            return "gemma4:12b"
+        if "e2b" in low:
+            return "gemma4:e2b"
+        return "gemma4:e4b"
+    if "qwen3.5" in low or "qwen3_5" in low:
+        if "27b" in low:
+            return "qwen3.5:27b"
+        if "9b" in low:
+            return "qwen3.5:9b"
+        if "2b" in low:
+            return "qwen3.5:2b"
+        return "qwen3.5:4b"
+    if "qwen3" in low:
+        if "8b" in low:
+            return "qwen3:8b"
+        return "qwen3:4b"
+    # Legacy Qwen2.5 compatibility
+    if "qwen2.5" in low:
+        if "7b" in low:
+            return "qwen2.5:7b"
+        if "1.5b" in low:
+            return "qwen2.5:1.5b"
+        return "qwen2.5:3b"
+    return "qwen3.5:4b"
 
 
 class LocalOllamaTranslator:
@@ -220,35 +345,52 @@ class LocalOllamaTranslator:
         target_lang: str,
         model_name: str,
         glossary_hint: str = "",
+        source_lang: str = "",
     ) -> TranslationResult:
         t0 = time.perf_counter()
         mapped = _map_ollama_model(model_name)
         lang_label = LANG_NAMES.get(target_lang, target_lang)
-        sys_prompt = (
-            f"You are a real-time live broadcast intercom translator. "
-            f"Translate the user's intercom line concisely and naturally into {lang_label}. "
-            f"Keep technical broadcast terms accurate. "
-            f"Output ONLY the translated text without quotes or commentary."
-        )
-        if glossary_hint:
-            sys_prompt += f" Key terms: {glossary_hint}"
+
+        if _is_translategemma(mapped):
+            src = (source_lang or "").strip().lower() or _detect_source_lang(text, target_lang)
+            messages = [
+                {
+                    "role": "user",
+                    "content": f"Translate from {LANG_NAMES.get(src, src)} to {lang_label}:\n{text}",
+                }
+            ]
+        else:
+            sys_prompt = (
+                f"You are a real-time live broadcast intercom translator. "
+                f"Translate the user's intercom line concisely and naturally into {lang_label}. "
+                f"Keep technical broadcast terms accurate. "
+                f"Output ONLY the translated text without quotes or commentary."
+            )
+            if glossary_hint:
+                sys_prompt += f" Key terms: {glossary_hint}"
+            messages = [
+                {"role": "system", "content": sys_prompt},
+                {"role": "user", "content": text},
+            ]
+
+        payload: dict = {
+            "model": mapped,
+            "stream": False,
+            "options": {"temperature": 0.1, "num_predict": 160},
+            "messages": messages,
+        }
+        if _is_thinking_model(mapped):
+            payload["think"] = False
 
         with self._lock:
             r = httpx.post(
                 f"{self.base_url}/api/chat",
-                json={
-                    "model": mapped,
-                    "stream": False,
-                    "options": {"temperature": 0.1, "num_predict": 160},
-                    "messages": [
-                        {"role": "system", "content": sys_prompt},
-                        {"role": "user", "content": text},
-                    ],
-                },
+                json=payload,
                 timeout=12.0,
             )
             r.raise_for_status()
-            out = (r.json().get("message", {}).get("content") or "").strip().strip('"').strip()
+            raw_out = r.json().get("message", {}).get("content") or ""
+            out = _strip_thinking_output(raw_out)
             self.loaded_model_name = mapped
             self.status = "ready"
             self.last_error = None
@@ -311,6 +453,7 @@ class HybridTranslationRouter:
                 ai_cfg=ai_cfg,
                 glossary_hint=glossary_hint,
                 allow_lazy_local_load=allow_lazy_local_load,
+                source_lang=source_lang,
             )
             if res is not None and res.text:
                 results[tgt] = res.text
@@ -327,6 +470,7 @@ class HybridTranslationRouter:
         ai_cfg: AIConfig,
         glossary_hint: str = "",
         allow_lazy_local_load: bool = True,
+        source_lang: str = "",
     ) -> Optional[TranslationResult]:
         use_cloud = (
             ai_cfg.routing_mode in (RoutingMode.ONLINE_FIRST,)
@@ -357,6 +501,7 @@ class HybridTranslationRouter:
                             target_lang,
                             ai_cfg.local_llm_model,
                             glossary_hint,
+                            source_lang,
                         )
                         local_res.fallback_triggered = True
                         return local_res
@@ -375,6 +520,7 @@ class HybridTranslationRouter:
                     target_lang,
                     ai_cfg.local_llm_model,
                     glossary_hint,
+                    source_lang,
                 )
             except Exception as exc:
                 logger.warning("Local MLX translation skipped/failed: %s", exc)

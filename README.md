@@ -12,8 +12,8 @@
   - Per-channel DSP (`Intercom 4W`, `Speech+Music`, `Clean Mic`), adaptive VAD, overlapping speech detection, and 4-wire cross-channel echo suppression.
   - Independent **`OP-MIC`** stream for the Mac operator (plus **`1:1 ISOL MIC`** for private isolated voice DM without leaking to the main show timeline).
 - **On-Device Local AI (Zero API Key Needed) + Cloud Hybrid**
-  - **macOS Apple Silicon**: `mlx-whisper` (`whisper-large-v3-turbo`) + `mlx-lm` (`Qwen2.5-3B` / `7B-Instruct-4bit`) on a single priority MLX GPU queue (`STT Final (1) > Draft (2) > Translation (3)`).
-  - **Windows / Linux (x64)**: `faster-whisper` (NVIDIA CUDA GPU or CPU) + local **Ollama** (`qwen2.5:3b` / `qwen2.5:7b`).
+  - **macOS Apple Silicon**: `mlx-whisper` (`whisper-large-v3-turbo`) + `mlx-lm` (`Qwen3.5-4B/9B`, `TranslateGemma 4B`, `Gemma 4 E4B/12B/26B-A4B` 4-bit) on a single priority MLX GPU queue (`STT Final (1) > Draft (2) > Translation (3)`).
+  - **Windows / Linux (x64)**: `faster-whisper` (NVIDIA CUDA GPU or CPU) + local **Ollama** (`qwen3.5:4b/9b`, `translategemma:4b`, `gemma4:e4b/12b/26b`).
   - **Optional Cloud Hybrid**: Plug in Deepgram, OpenAI, Gemini, or DeepL API keys for `Online First → Auto Local Fallback` or `Local First → Cloud Fallback`.
 - **Crew Collaboration, Overlays & Show Control**
   - **Zero-Install LAN & External Web Viewers**: Windows, iPad, and iPhone browsers connect with per-viewer language & channel filtering, Crew Chat, **CALL red-flash alerts + Ack tracking**, **Overseas ↔ Domestic** interpreter mode, and private **1:1 Crew DM**.
@@ -47,7 +47,7 @@ Double-click **`CommsHub.app`** (or run `./start.command`).
 powershell -ExecutionPolicy Bypass -File .\windows_app\build_windows.ps1
 ```
 - Local STT uses **`faster-whisper`** (auto-detects NVIDIA CUDA GPU, falls back to CPU `int8`).
-- Optional local translation uses **[Ollama](https://ollama.com/)** (`ollama pull qwen2.5:3b`), or configure Cloud API keys (Gemini / OpenAI / DeepL) in Settings.
+- Optional local translation uses **[Ollama](https://ollama.com/)** (`ollama pull qwen3.5:4b`), or configure Cloud API keys (Gemini / OpenAI / DeepL) in Settings.
 - You can also trigger the **`Build Windows Server (.exe)`** GitHub Actions workflow to download a ready-to-run `CommsHub-Windows-x64.zip`.
 
 - **Host Operator**: `http://127.0.0.1:8765`

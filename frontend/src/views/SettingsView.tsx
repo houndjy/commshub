@@ -105,10 +105,16 @@ export const SettingsView: React.FC<Props> = ({ config, status, operatorToken, o
   };
 
   const handlePreloadAI = async () => {
+    setPreloadFinishedMsg('');
     const res = await fetch('/api/ai/preload', {
       method: 'POST',
       headers: authHeaders(true),
-      body: JSON.stringify({ load_stt: true, load_translator: true }),
+      body: JSON.stringify({
+        load_stt: true,
+        load_translator: true,
+        stt_model: draft.ai.local_stt_model,
+        llm_model: draft.ai.local_llm_model,
+      }),
     });
     if (!res.ok) {
       flash('권한이 없거나 모델 로드 요청에 실패했습니다.');
@@ -299,12 +305,36 @@ export const SettingsView: React.FC<Props> = ({ config, status, operatorToken, o
               value={draft.ai.local_llm_model}
               onChange={(e) => setDraft({ ...draft, ai: { ...draft.ai, local_llm_model: e.target.value } })}
             >
-              <option value="mlx-community/Qwen2.5-3B-Instruct-4bit">
-                {isMlx ? 'Qwen2.5-3B-Instruct 4bit (~2GB · 초저지연 권장)' : 'qwen2.5:3b (Ollama · 초저지연 권장)'}
+              <option value="mlx-community/Qwen3.5-4B-MLX-4bit">
+                {isMlx ? 'Qwen3.5-4B 4bit (~2.5GB · 기본 권장 · 초저지연)' : 'qwen3.5:4b (Ollama · 기본 권장 · 초저지연)'}
               </option>
-              <option value="mlx-community/Qwen2.5-7B-Instruct-4bit">
-                {isMlx ? 'Qwen2.5-7B-Instruct 4bit (~4.5GB · 고정밀 번역)' : 'qwen2.5:7b (Ollama · 고정밀 번역)'}
+              <option value="mlx-community/translategemma-4b-it-4bit">
+                {isMlx ? 'TranslateGemma 4B 4bit (~2GB · 번역 전용 초고속)' : 'translategemma:4b (Ollama · 번역 전용 초고속)'}
               </option>
+              <option value="mlx-community/gemma-4-e4b-it-4bit">
+                {isMlx ? 'Gemma 4 E4B 4bit (~5GB · 최신 경량)' : 'gemma4:e4b (Ollama · 최신 경량)'}
+              </option>
+              <option value="mlx-community/Qwen3.5-9B-MLX-4bit">
+                {isMlx ? 'Qwen3.5-9B 4bit (~5.6GB · 고정밀 번역)' : 'qwen3.5:9b (Ollama · 고정밀 번역)'}
+              </option>
+              <option value="mlx-community/gemma-4-12B-it-4bit">
+                {isMlx ? 'Gemma 4 12B 4bit (~7GB · 고정밀 최신)' : 'gemma4:12b (Ollama · 고정밀 최신)'}
+              </option>
+              <option value="mlx-community/gemma-4-26b-a4b-it-4bit">
+                {isMlx ? 'Gemma 4 26B-A4B MoE 4bit (~14.4GB · 24GB+ Mac 최고품질)' : 'gemma4:26b (Ollama · 24GB+ 최고품질)'}
+              </option>
+              {![
+                'mlx-community/Qwen3.5-4B-MLX-4bit',
+                'mlx-community/translategemma-4b-it-4bit',
+                'mlx-community/gemma-4-e4b-it-4bit',
+                'mlx-community/Qwen3.5-9B-MLX-4bit',
+                'mlx-community/gemma-4-12B-it-4bit',
+                'mlx-community/gemma-4-26b-a4b-it-4bit',
+              ].includes(draft.ai.local_llm_model) && (
+                <option value={draft.ai.local_llm_model}>
+                  {draft.ai.local_llm_model} (기존 설정)
+                </option>
+              )}
             </select>
           </div>
         </div>

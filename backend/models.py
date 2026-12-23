@@ -106,7 +106,7 @@ class AutomationRule(BaseModel):
 class AIConfig(BaseModel):
     routing_mode: RoutingMode = RoutingMode.LOCAL_ONLY
     local_stt_model: str = "mlx-community/whisper-large-v3-turbo"
-    local_llm_model: str = "mlx-community/Qwen2.5-3B-Instruct-4bit"
+    local_llm_model: str = "mlx-community/Qwen3.5-4B-MLX-4bit"
     cloud_stt_provider: Literal["none", "openai", "deepgram", "gemini"] = "none"
     cloud_translator_provider: Literal["none", "openai", "gemini", "deepl"] = "none"
     openai_api_key: str = ""
