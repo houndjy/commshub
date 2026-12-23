@@ -1,0 +1,71 @@
+name: Build macOS App (.app)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    runs-on: macos-14
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build Frontend Bundle
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Setup Python 3.11 for Icon Generation
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Build CommsHub.app (Apple Silicon)
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --quiet numpy
+          chmod +x macos_app/build_app.sh start.command
+          bash macos_app/build_app.sh
+
+      - name: Package CommsHub-macOS-arm64.zip (macOS-only files)
+        run: |
+          rm -rf CommsHub-macOS-arm64 CommsHub-macOS-arm64.zip
+          mkdir -p CommsHub-macOS-arm64/frontend
+          cp -R CommsHub.app CommsHub-macOS-arm64/
+          cp -R backend CommsHub-macOS-arm64/backend
+          rm -f CommsHub-macOS-arm64/backend/requirements-windows.txt
+          find CommsHub-macOS-arm64/backend -name "__pycache__" -type d -exec rm -rf {} +
+          cp -R frontend/dist CommsHub-macOS-arm64/frontend/dist
+          cp start.command CommsHub-macOS-arm64/start.command
+          cp README.md CommsHub-macOS-arm64/README.md
+          chmod +x CommsHub-macOS-arm64/start.command
+          ditto -c -k --sequesterRsrc --keepParent CommsHub-macOS-arm64 CommsHub-macOS-arm64.zip
+
+      - name: Upload macOS Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CommsHub-macOS-arm64
+          path: CommsHub-macOS-arm64.zip
+          retention-days: 30
+
+      - name: Attach macOS Zip to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          gh release upload "$TAG" CommsHub-macOS-arm64.zip --clobber
