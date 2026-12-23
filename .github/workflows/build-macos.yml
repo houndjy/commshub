@@ -2,6 +2,11 @@ name: Build macOS App (.app)
 
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional GitHub Release tag to attach CommsHub-macOS-arm64.zip (e.g. v1.0.2)"
+        required: false
+        default: ""
   push:
     tags:
       - "v*"
@@ -11,7 +16,7 @@ permissions:
 
 jobs:
   build-macos:
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -63,9 +68,9 @@ jobs:
           retention-days: 30
 
       - name: Attach macOS Zip to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="${GITHUB_REF_NAME}"
+          TAG="${{ inputs.release_tag != '' && inputs.release_tag || github.ref_name }}"
           gh release upload "$TAG" CommsHub-macOS-arm64.zip --clobber
