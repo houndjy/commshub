@@ -37,6 +37,14 @@ bash macos_app/build_app.sh
 
 Double-click **`CommsHub.app`** (or run `./start.command`).
 
+> **Downloaded `CommsHub-macOS-arm64.zip` from GitHub Releases?**
+> macOS Gatekeeper (App Translocation) quarantines downloaded `.app` bundles, which can prevent `CommsHub.app` from finding the sibling `.venv` / `backend` folder (`Server response timed out`). Run the following once inside the extracted folder before launching:
+> ```bash
+> uv venv .venv --python 3.11
+> uv pip install --python .venv/bin/python -r backend/requirements.txt
+> xattr -cr CommsHub.app start.command
+> ```
+
 ## Quick Start (Windows 10/11 Server)
 
 ```powershell
@@ -68,6 +76,13 @@ powershell -ExecutionPolicy Bypass -File .\windows_app\build_windows.ps1
 - **현장 도구 & 장비 연동**: RAM 60초 즉시 다시 듣기(디스크 무저장), CALL 적색 점멸 + Ack 추적, `Standby → GO` 큐 HUD, 양방향 OSC(DiGiCo/QLab/Companion) & CoreMIDI, OBS/멀티뷰어 투명 오버레이(`/overlay`), SQLite WAL 크래시 복구 및 `.txt`/`.srt`/`.csv`/`.json` 내보내기
 
 ### 실행 방법
-- **macOS (Apple Silicon)**: 위 Quick Start 명령으로 `.venv`, 프론트엔드, `CommsHub.app`을 빌드한 뒤 Finder에서 **`CommsHub.app`**을 더블클릭하면 터미널 창 없이 전용 앱과 상단 메뉴바(`🎙️ CommsHub`)가 실행됩니다.
+- **macOS (Apple Silicon)**:
+  - 소스 빌드: 위 Quick Start 명령으로 `.venv`, 프론트엔드, `CommsHub.app`을 빌드한 뒤 Finder에서 **`CommsHub.app`**을 더블클릭하면 터미널 창 없이 전용 앱과 상단 메뉴바(`🎙️ CommsHub`)가 실행됩니다.
+  - **GitHub 릴리즈(`CommsHub-macOS-arm64.zip`) 다운로드 실행 시**: 브라우저로 받은 파일은 macOS 보안 격리(App Translocation) 때문에 `CommsHub.app`이 옆의 `.venv`·`backend` 폴더를 찾지 못해 **서버 응답 시간 초과**가 발생할 수 있습니다. 압축을 푼 폴더에서 최초 1회 아래 명령을 실행한 뒤 `CommsHub.app`을 실행해 주세요.
+    ```bash
+    uv venv .venv --python 3.11
+    uv pip install --python .venv/bin/python -r backend/requirements.txt
+    xattr -cr CommsHub.app start.command
+    ```
 - **Windows (10/11)**: **`start_windows.bat`**를 더블클릭해 바로 실행하거나, `windows_app\build_windows.ps1`(또는 GitHub Actions **`Build Windows Server (.exe)`**)로 독립 실행형 **`CommsHub.exe`**를 빌드할 수 있습니다. (로컬 STT: `faster-whisper` CUDA/CPU 자동 감지, 로컬 번역: `Ollama` 또는 클라우드 API)
 - 외부 접속(`외부 링크` 버튼) 사용 전 **설정** 탭에서 기본 **Room PIN(`0000`)**과 **오퍼레이터 비밀번호(`1234`)**를 꼭 변경해 주세요.
